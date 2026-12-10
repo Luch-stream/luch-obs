@@ -61,15 +61,17 @@ Flatpak: [flatpak/](flatpak/README.md) has the extension's skeleton (`com.obspro
 
 - `core/tests/e2e.rs`: a sender made of luchd's parts (luch-recv's `testing`) pairs with the code the core shows,
   mirrors a real H.264 stream with Opus sound, comes back paired without a code; the timestamps are OBS's clock at the
-  sender's spacing, nothing is called after stop, and two sources are two receivers.
+  sender's spacing, nothing is called after stop, a decoder waiting for a key frame has one asked for, and two
+  sources are two receivers.
 - `tests/smoke/smoke.c`: libobs started headless (Xvfb, Mesa), the module loaded, the source put on the output; a
   sender (`core/examples/sender.rs`) pairs and mirrors; it passes once the source is the stream's size and the mixer
   has the tone.
 - `core/examples/serve.rs` runs the core alone, for checks with real senders: luchd's own pairing check
   (`LUCH_TV=127.0.0.1:47802 LUCH_TV_CODE=<code file> cargo test -p luchd -- --ignored real_receiver` in luch-linux)
-  passes against it.
+  passes against it. This one is by hand: it needs luch-linux checked out.
 
-CI (`.github/workflows/ci.yml`) runs all of this on Ubuntu 24.04 (OBS 30) and keeps the built plugin as an artifact.
+CI (`.github/workflows/ci.yml`) runs the core's tests and the smoke test on Ubuntu 24.04 (OBS 30) and keeps the built
+plugin as an artifact.
 
 The test picture (`core/tests/fixtures/testsrc-320x240.h264`, 60 frames, an IDR every 30, delimiters in) was made with
 

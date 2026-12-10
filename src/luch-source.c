@@ -26,26 +26,50 @@
 
 #define T(s) obs_module_text(s)
 
+/* What a receiver runs with: a change starts it again. */
+struct luch_running {
+	struct dstr name;
+	struct dstr codecs;
+	uint32_t max_w, max_h;
+	struct dstr listen;
+	bool announce;
+};
+
 struct luch_source {
 	obs_source_t *source;
-	luch_core *core;
+	obs_weak_source_t *weak; /* for tasks queued from the core's threads */
 	char *dir;
 
-	pthread_mutex_t mutex; /* the decoder, the state, the settings below */
+	pthread_mutex_t mutex; /* the decoder, the state, what the properties show */
 	struct luch_decoder *dec;
+	uint32_t picture; /* the decoder's picture: calls for another are left alone */
 	bool hw;
 	bool keep_last;
 	enum luch_state state;
 	char sender[256];
 	char code[16];
+	bool running;
+	uint16_t tls_port;
+	char name[256];
 
-	/* What the receiver runs with: a change starts it again. */
-	struct dstr running_name;
-	struct dstr running_codecs;
-	uint32_t running_max_w, running_max_h;
-	struct dstr running_listen;
-	bool running_announce;
+	/* The receiver is started and stopped on a thread of its own, never on OBS's graphics thread (where
+	 * settings are applied) nor while a name is being typed: a change waits RESTART_AFTER_NS for the next. */
+	pthread_t worker;
+	pthread_mutex_t want_mutex;
+	pthread_cond_t want_cond;
+	struct luch_running want; /* what it should run with */
+	bool want_new;            /* `want` changed */
+	bool want_forget;         /* forget the paired senders */
+	uint64_t want_at;         /* when to act on it */
+	bool quit;
+	bool updated; /* the first settings came */
+
+	/* The worker's alone, and luch_destroy's once the worker is gone. */
+	luch_core *core;
+	struct luch_running run;
 };
+
+#define RESTART_AFTER_NS 600000000ULL
 
 static const char *luch_get_name(void *unused)
 {
@@ -55,12 +79,14 @@ static const char *luch_get_name(void *unused)
 
 /* ---------- from the core's threads ---------- */
 
-static int ev_video_open(void *ctx, const char *codec, uint32_t w, uint32_t h, char *decoder, size_t len)
+static int ev_video_open(void *ctx, uint32_t picture, const char *codec, uint32_t w, uint32_t h, char *decoder,
+			 size_t len)
 {
 	struct luch_source *s = ctx;
 	pthread_mutex_lock(&s->mutex);
 	luch_decoder_close(s->dec);
 	s->dec = luch_decoder_open(codec, s->hw, decoder, len);
+	s->picture = picture;
 	bool ok = s->dec != NULL;
 	pthread_mutex_unlock(&s->mutex);
 	blog(ok ? LOG_INFO : LOG_WARNING, "[luch-obs] %s: %s %ux%u %s", obs_source_get_name(s->source), codec, w, h,
@@ -68,19 +94,24 @@ static int ev_video_open(void *ctx, const char *codec, uint32_t w, uint32_t h, c
 	return ok ? 0 : -1;
 }
 
-static int ev_video_frame(void *ctx, const uint8_t *data, size_t len, int keyframe, uint64_t ts)
+static int ev_video_frame(void *ctx, uint32_t picture, const uint8_t *data, size_t len, int keyframe, uint64_t ts)
 {
 	struct luch_source *s = ctx;
 	pthread_mutex_lock(&s->mutex);
-	int n = luch_decoder_push(s->dec, data, len, keyframe != 0, ts, s->source);
+	int n = picture == s->picture ? luch_decoder_push(s->dec, data, len, keyframe != 0, ts, s->source) : 0;
 	pthread_mutex_unlock(&s->mutex);
 	return n;
 }
 
-static void ev_video_close(void *ctx)
+static void ev_video_close(void *ctx, uint32_t picture)
 {
 	struct luch_source *s = ctx;
 	pthread_mutex_lock(&s->mutex);
+	if (picture != s->picture) {
+		/* An older picture's, closed after the next one opened. */
+		pthread_mutex_unlock(&s->mutex);
+		return;
+	}
 	luch_decoder_close(s->dec);
 	s->dec = NULL;
 	bool keep = s->keep_last;
@@ -124,8 +155,9 @@ static void ev_state(void *ctx, enum luch_state state, const char *sender, const
 	if (state == LUCH_STATE_CODE)
 		blog(LOG_INFO, "[luch-obs] %s: %s wants to pair; the code is in the source's properties",
 		     obs_source_get_name(s->source), sender);
-	/* The properties window is the UI's: refreshed there. */
-	obs_queue_task(OBS_TASK_UI, refresh_properties, obs_source_get_weak_source(s->source), false);
+	/* The properties window is the UI's: refreshed there, by a reference of the task's own. */
+	obs_weak_source_addref(s->weak);
+	obs_queue_task(OBS_TASK_UI, refresh_properties, s->weak, false);
 }
 
 static void ev_log(void *ctx, enum luch_log_level level, const char *msg)
@@ -136,7 +168,37 @@ static void ev_log(void *ctx, enum luch_log_level level, const char *msg)
 
 /* ---------- the receiver ---------- */
 
-static void stop_core(struct luch_source *s)
+static void running_free(struct luch_running *r)
+{
+	dstr_free(&r->name);
+	dstr_free(&r->codecs);
+	dstr_free(&r->listen);
+}
+
+static void running_copy(struct luch_running *to, const struct luch_running *from)
+{
+	dstr_copy_dstr(&to->name, &from->name);
+	dstr_copy_dstr(&to->codecs, &from->codecs);
+	dstr_copy_dstr(&to->listen, &from->listen);
+	to->max_w = from->max_w;
+	to->max_h = from->max_h;
+	to->announce = from->announce;
+}
+
+/* dstr_cmp on an empty dstr (NULL array) would read NULL. */
+static bool same_text(const struct dstr *a, const struct dstr *b)
+{
+	return strcmp(a->array ? a->array : "", b->array ? b->array : "") == 0;
+}
+
+static bool running_same(const struct luch_running *a, const struct luch_running *b)
+{
+	return same_text(&a->name, &b->name) && same_text(&a->codecs, &b->codecs) && a->max_w == b->max_w &&
+	       a->max_h == b->max_h && same_text(&a->listen, &b->listen) && a->announce == b->announce;
+}
+
+/* On the worker, or in luch_destroy after it (`clear`: false, the source is going anyway). */
+static void stop_core(struct luch_source *s, bool clear)
 {
 	if (s->core) {
 		luch_core_stop(s->core); /* no callback after this */
@@ -145,9 +207,15 @@ static void stop_core(struct luch_source *s)
 	pthread_mutex_lock(&s->mutex);
 	luch_decoder_close(s->dec);
 	s->dec = NULL;
+	s->picture = 0;
 	s->state = LUCH_STATE_IDLE;
 	s->sender[0] = s->code[0] = 0;
+	s->running = false;
+	s->tls_port = 0;
+	bool keep = s->keep_last;
 	pthread_mutex_unlock(&s->mutex);
+	if (clear && !keep)
+		obs_source_output_video(s->source, NULL);
 }
 
 static void max_of(const char *v, uint32_t *w, uint32_t *h)
@@ -174,6 +242,7 @@ static void codecs_of(obs_data_t *settings, struct dstr *out)
 		dstr_cat(out, ",video/av01");
 }
 
+/* On the worker. */
 static void start_core(struct luch_source *s)
 {
 	struct luch_core_events ev = {
@@ -186,26 +255,70 @@ static void start_core(struct luch_source *s)
 		.log = ev_log,
 	};
 	struct luch_core_config cfg = {
-		.name = s->running_name.array,
+		.name = s->run.name.array,
 		.dir = s->dir,
-		.codecs = s->running_codecs.array,
+		.codecs = s->run.codecs.array,
 		/* Decoded on the GPU when it can be, but only what the processor decodes too is offered: a sender then
 		 * never picks a codec this computer cannot take. */
 		.hw_codecs = "",
-		.max_width = s->running_max_w,
-		.max_height = s->running_max_h,
-		.announce = s->running_announce ? 1 : 0,
-		.listen = s->running_listen.array ? s->running_listen.array : "",
+		.max_width = s->run.max_w,
+		.max_height = s->run.max_h,
+		.announce = s->run.announce ? 1 : 0,
+		.listen = s->run.listen.array ? s->run.listen.array : "",
 	};
 	s->core = luch_core_start(&cfg, &ev);
 	if (!s->core)
 		blog(LOG_ERROR, "[luch-obs] %s: the receiver did not start", obs_source_get_name(s->source));
+	pthread_mutex_lock(&s->mutex);
+	s->running = s->core != NULL;
+	s->tls_port = s->core ? luch_core_tls_port(s->core) : 0;
+	snprintf(s->name, sizeof(s->name), "%s", s->run.name.array ? s->run.name.array : "");
+	pthread_mutex_unlock(&s->mutex);
 }
 
-/* dstr_cmp on an empty dstr (NULL array) would read NULL. */
-static bool same_text(const struct dstr *a, const char *b)
+static void *worker_main(void *data)
 {
-	return strcmp(a->array ? a->array : "", b ? b : "") == 0;
+	struct luch_source *s = data;
+	os_set_thread_name("luch-obs: receiver");
+	struct luch_running next = {0};
+	pthread_mutex_lock(&s->want_mutex);
+	for (;;) {
+		while (!s->quit && !s->want_new && !s->want_forget)
+			pthread_cond_wait(&s->want_cond, &s->want_mutex);
+		if (s->quit)
+			break;
+		/* A change waits for the next one, until none comes for a while. */
+		uint64_t now = os_gettime_ns();
+		if (!s->want_forget && now < s->want_at) {
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			uint64_t ns = (uint64_t)until.tv_nsec + (s->want_at - now);
+			until.tv_sec += (time_t)(ns / 1000000000ULL);
+			until.tv_nsec = (long)(ns % 1000000000ULL);
+			pthread_cond_timedwait(&s->want_cond, &s->want_mutex, &until);
+			continue;
+		}
+		bool forget = s->want_forget;
+		running_copy(&next, &s->want);
+		s->want_new = s->want_forget = false;
+		pthread_mutex_unlock(&s->want_mutex);
+
+		if (forget) {
+			/* The pins are read when the receiver starts: stopped, forgotten, started again. */
+			stop_core(s, true);
+			uint32_t n = luch_core_forget_all(s->dir);
+			blog(LOG_INFO, "[luch-obs] %s: forgot %u paired sender(s)", obs_source_get_name(s->source), n);
+		}
+		if (forget || !s->core || !running_same(&s->run, &next)) {
+			stop_core(s, true);
+			running_copy(&s->run, &next);
+			start_core(s);
+		}
+		pthread_mutex_lock(&s->want_mutex);
+	}
+	pthread_mutex_unlock(&s->want_mutex);
+	running_free(&next);
+	return NULL;
 }
 
 static void luch_update(void *data, obs_data_t *settings)
@@ -216,36 +329,36 @@ static void luch_update(void *data, obs_data_t *settings)
 	s->keep_last = strcmp(obs_data_get_string(settings, S_IDLE), "keep") == 0;
 	pthread_mutex_unlock(&s->mutex);
 
-	struct dstr name = {0}, codecs = {0};
-	network_name(s, settings, &name);
-	codecs_of(settings, &codecs);
-	uint32_t w, h;
-	max_of(obs_data_get_string(settings, S_MAX), &w, &h);
-	const char *listen = obs_data_get_string(settings, S_LISTEN);
-	bool announce = obs_data_get_bool(settings, S_ANNOUNCE);
-	bool same = s->core && same_text(&s->running_name, name.array) &&
-		    same_text(&s->running_codecs, codecs.array) && s->running_max_w == w &&
-		    s->running_max_h == h && same_text(&s->running_listen, listen) &&
-		    s->running_announce == announce;
-	if (!same) {
-		stop_core(s);
-		dstr_move(&s->running_name, &name);
-		dstr_move(&s->running_codecs, &codecs);
-		dstr_copy(&s->running_listen, listen);
-		s->running_max_w = w;
-		s->running_max_h = h;
-		s->running_announce = announce;
-		start_core(s);
+	struct luch_running r = {0};
+	network_name(s, settings, &r.name);
+	codecs_of(settings, &r.codecs);
+	max_of(obs_data_get_string(settings, S_MAX), &r.max_w, &r.max_h);
+	dstr_copy(&r.listen, obs_data_get_string(settings, S_LISTEN));
+	r.announce = obs_data_get_bool(settings, S_ANNOUNCE);
+
+	pthread_mutex_lock(&s->want_mutex);
+	if (!running_same(&s->want, &r)) {
+		running_free(&s->want);
+		s->want = r;
+		/* The first start at once; a change once the typing stops. */
+		s->want_at = s->updated ? os_gettime_ns() + RESTART_AFTER_NS : 0;
+		s->updated = true;
+		s->want_new = true;
+		pthread_cond_signal(&s->want_cond);
+	} else {
+		running_free(&r);
 	}
-	dstr_free(&name);
-	dstr_free(&codecs);
+	pthread_mutex_unlock(&s->want_mutex);
 }
 
 static void *luch_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct luch_source *s = bzalloc(sizeof(*s));
 	s->source = source;
+	s->weak = obs_source_get_weak_source(source);
 	pthread_mutex_init(&s->mutex, NULL);
+	pthread_mutex_init(&s->want_mutex, NULL);
+	pthread_cond_init(&s->want_cond, NULL);
 	/* Each source is a receiver of its own, known to senders by an id kept with the source. */
 	struct dstr rel = {0};
 	dstr_printf(&rel, "receivers/%s", obs_source_get_uuid(source));
@@ -254,17 +367,25 @@ static void *luch_create(obs_data_t *settings, obs_source_t *source)
 	os_mkdirs(s->dir);
 	obs_source_set_async_unbuffered(source, true);
 	luch_update(s, settings);
+	pthread_create(&s->worker, NULL, worker_main, s);
 	return s;
 }
 
 static void luch_destroy(void *data)
 {
 	struct luch_source *s = data;
-	stop_core(s);
+	pthread_mutex_lock(&s->want_mutex);
+	s->quit = true;
+	pthread_cond_signal(&s->want_cond);
+	pthread_mutex_unlock(&s->want_mutex);
+	pthread_join(s->worker, NULL);
+	stop_core(s, false);
+	pthread_cond_destroy(&s->want_cond);
+	pthread_mutex_destroy(&s->want_mutex);
 	pthread_mutex_destroy(&s->mutex);
-	dstr_free(&s->running_name);
-	dstr_free(&s->running_codecs);
-	dstr_free(&s->running_listen);
+	running_free(&s->want);
+	running_free(&s->run);
+	obs_weak_source_release(s->weak);
 	bfree(s->dir);
 	bfree(s);
 }
@@ -285,11 +406,11 @@ static bool forget_clicked(obs_properties_t *props, obs_property_t *p, void *dat
 {
 	UNUSED_PARAMETER(p);
 	struct luch_source *s = data;
-	/* The pins are read when the receiver starts: stopped, forgotten, started again. */
-	stop_core(s);
-	uint32_t n = luch_core_forget_all(s->dir);
-	start_core(s);
-	blog(LOG_INFO, "[luch-obs] %s: forgot %u paired sender(s)", obs_source_get_name(s->source), n);
+	/* On the worker: stopping the receiver can take a moment. */
+	pthread_mutex_lock(&s->want_mutex);
+	s->want_forget = true;
+	pthread_cond_signal(&s->want_cond);
+	pthread_mutex_unlock(&s->want_mutex);
 	obs_property_t *paired = obs_properties_get(props, S_PAIRED);
 	if (paired)
 		obs_property_set_description(paired, T("PairedNone"));
@@ -306,6 +427,7 @@ static obs_properties_t *luch_properties(void *data)
 	if (s) {
 		pthread_mutex_lock(&s->mutex);
 		coding = s->state == LUCH_STATE_CODE;
+		bool running = s->running;
 		switch (s->state) {
 		case LUCH_STATE_CODE:
 			dstr_printf(&status, T("StatusCode"), s->code, s->sender);
@@ -314,10 +436,10 @@ static obs_properties_t *luch_properties(void *data)
 			dstr_printf(&status, T("StatusShowing"), s->sender);
 			break;
 		default:
-			dstr_printf(&status, T("StatusIdle"), s->running_name.array ? s->running_name.array : "");
+			dstr_printf(&status, T("StatusIdle"), s->name);
 		}
 		pthread_mutex_unlock(&s->mutex);
-		if (!s->core)
+		if (!running)
 			dstr_copy(&status, T("StatusNotRunning"));
 	}
 	obs_property_t *p = obs_properties_add_text(props, S_STATUS, status.array ? status.array : "", OBS_TEXT_INFO);
@@ -367,8 +489,8 @@ static void proc_status(void *data, calldata_t *cd)
 	calldata_set_int(cd, "state", s->state);
 	calldata_set_string(cd, "code", s->code);
 	calldata_set_string(cd, "sender", s->sender);
+	calldata_set_int(cd, "tls_port", s->tls_port);
 	pthread_mutex_unlock(&s->mutex);
-	calldata_set_int(cd, "tls_port", s->core ? luch_core_tls_port(s->core) : 0);
 }
 
 static void *luch_create_with_procs(obs_data_t *settings, obs_source_t *source)

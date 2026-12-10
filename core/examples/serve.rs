@@ -16,6 +16,7 @@ static SOUND: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "C" fn open(
     _: *mut c_void,
+    _: u32,
     c: *const c_char,
     w: u32,
     h: u32,
@@ -28,11 +29,11 @@ unsafe extern "C" fn open(
     );
     0
 }
-unsafe extern "C" fn frame(_: *mut c_void, _: *const u8, _: usize, _: i32, _: u64) -> i32 {
+unsafe extern "C" fn frame(_: *mut c_void, _: u32, _: *const u8, _: usize, _: i32, _: u64) -> i32 {
     UNITS.fetch_add(1, Ordering::Relaxed);
     0
 }
-unsafe extern "C" fn close(_: *mut c_void) {
+unsafe extern "C" fn close(_: *mut c_void, _: u32) {
     eprintln!("SERVE picture closed");
 }
 unsafe extern "C" fn audio(_: *mut c_void, _: *const i16, n: u32, _: u32, _: u64) {

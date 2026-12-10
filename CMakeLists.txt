@@ -10,15 +10,23 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil)
 # The receiver core (core/, Rust): built by cargo as a static library and linked into the module.
 set(LUCH_CORE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml" CACHE FILEPATH "core/Cargo.toml to build")
 set(LUCH_CARGO "cargo" CACHE STRING "cargo")
-set(LUCH_CARGO_FLAGS "--release" CACHE STRING "Extra cargo build arguments (;-separated)")
+set(LUCH_CARGO_PROFILE "release" CACHE STRING "The cargo profile the core is built with (release, dev, ...)")
+set(LUCH_CARGO_FLAGS "--locked" CACHE STRING "Extra cargo build arguments (;-separated)")
 set(LUCH_CORE_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo")
-set(LUCH_CORE_LIB "${LUCH_CORE_TARGET_DIR}/release/libluch_obs_core.a")
-file(GLOB_RECURSE LUCH_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/core/src/*.rs")
+# cargo puts the dev profile's output in debug/, every other in a directory of its name.
+if(LUCH_CARGO_PROFILE STREQUAL "dev")
+  set(LUCH_CORE_PROFILE_DIR "debug")
+else()
+  set(LUCH_CORE_PROFILE_DIR "${LUCH_CARGO_PROFILE}")
+endif()
+set(LUCH_CORE_LIB "${LUCH_CORE_TARGET_DIR}/${LUCH_CORE_PROFILE_DIR}/libluch_obs_core.a")
+get_filename_component(LUCH_CORE_DIR "${LUCH_CORE_MANIFEST}" DIRECTORY)
+file(GLOB_RECURSE LUCH_CORE_SOURCES CONFIGURE_DEPENDS "${LUCH_CORE_DIR}/src/*.rs")
 add_custom_command(
   OUTPUT "${LUCH_CORE_LIB}"
-  COMMAND ${LUCH_CARGO} build --lib ${LUCH_CARGO_FLAGS} --manifest-path "${LUCH_CORE_MANIFEST}"
-          --target-dir "${LUCH_CORE_TARGET_DIR}"
-  DEPENDS ${LUCH_CORE_SOURCES} "${LUCH_CORE_MANIFEST}"
+  COMMAND ${LUCH_CARGO} build --lib --profile ${LUCH_CARGO_PROFILE} ${LUCH_CARGO_FLAGS} --manifest-path
+          "${LUCH_CORE_MANIFEST}" --target-dir "${LUCH_CORE_TARGET_DIR}"
+  DEPENDS ${LUCH_CORE_SOURCES} "${LUCH_CORE_MANIFEST}" "${LUCH_CORE_DIR}/Cargo.lock"
   COMMENT "Building the receiver core (cargo)"
   USES_TERMINAL VERBATIM)
 add_custom_target(luch-core DEPENDS "${LUCH_CORE_LIB}")

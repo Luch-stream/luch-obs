@@ -16,6 +16,10 @@ use std::{
 #[derive(Default, Debug)]
 struct Rec {
     opened: Vec<(String, u32, u32)>,
+    pictures: Vec<u32>, // each opened picture's number
+    closed_pictures: Vec<u32>,
+    /// Stands in for a decoder that lost its key frame: every other unit is skipped as LUCH_WANTS_KEYFRAME.
+    wants_key: bool,
     frames: Vec<(usize, bool, u64, bool)>, // length, keyframe, ts, starts with a start code
     closed: usize,
     audio: Vec<(u32, u32, u64, bool)>, // frames, channels, ts, loud
@@ -44,6 +48,7 @@ fn mono_ns() -> u64 {
 
 unsafe extern "C" fn video_open(
     ctx: *mut c_void,
+    picture: u32,
     codec: *const c_char,
     w: u32,
     h: u32,
@@ -56,11 +61,13 @@ unsafe extern "C" fn video_open(
     let mut r = lock(ctx);
     r.calls += 1;
     r.opened.push((codec, w, h));
+    r.pictures.push(picture);
     0
 }
 
 unsafe extern "C" fn video_frame(
     ctx: *mut c_void,
+    _picture: u32,
     data: *const u8,
     len: usize,
     keyframe: i32,
@@ -75,13 +82,17 @@ unsafe extern "C" fn video_frame(
         ts,
         d.starts_with(&[0, 0, 0, 1]) || d.starts_with(&[0, 0, 1]),
     ));
+    if r.wants_key && keyframe == 0 {
+        return LUCH_WANTS_KEYFRAME;
+    }
     1
 }
 
-unsafe extern "C" fn video_close(ctx: *mut c_void) {
+unsafe extern "C" fn video_close(ctx: *mut c_void, picture: u32) {
     let mut r = lock(ctx);
     r.calls += 1;
     r.closed += 1;
+    r.closed_pictures.push(picture);
 }
 
 unsafe extern "C" fn audio(ctx: *mut c_void, pcm: *const i16, frames: u32, ch: u32, ts: u64) {
@@ -261,6 +272,10 @@ async fn a_sender_pairs_mirrors_with_sound_and_comes_back_without_a_code() {
     {
         let r = rec.lock().unwrap();
         assert_eq!(r.closed, 1, "the picture closed");
+        assert_eq!(
+            r.closed_pictures, r.pictures,
+            "the one opened, by its number"
+        );
         assert_eq!(r.states.last().unwrap().0, LUCH_STATE_IDLE);
     }
     c.send(json!({"t": "bye"})).await;
@@ -295,6 +310,57 @@ async fn a_sender_pairs_mirrors_with_sound_and_comes_back_without_a_code() {
         assert_eq!(luch_core_forget_all(d.as_ptr()), 1);
         assert_eq!(luch_core_forget_all(d.as_ptr()), 0);
     }
+    let _ = std::fs::remove_dir_all(&s.dir);
+}
+
+/// A decoder that skips units until a key frame (it went from the GPU to the processor mid-stream) has the sender
+/// asked for one again and again, and the session goes on: skipped units are no failures.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decoder_without_a_key_frame_has_one_asked_for() {
+    let s = start("OBS: Key");
+    // SAFETY: a live core.
+    let port = unsafe { luch_core_tls_port(s.core) };
+    let host: IpAddr = [127, 0, 0, 1].into();
+    let me = Laptop::new();
+    let rec = s.rec;
+    let (mut c, _) = testing::pair(host, port, &me, || code(rec)).await.unwrap();
+    c.send(json!({"t": "start", "mode": "mirror",
+        "video": {"codec": "video/avc", "width": 320, "height": 240, "fps": 30}}))
+        .await;
+    let ready = c.until("ready").await.unwrap();
+    let mut video = testing::Media::new(&ready, "video_port", host).unwrap();
+    let aus = testing::h264_access_units(include_bytes!("fixtures/testsrc-320x240.h264"));
+    // The stream's IDR first, and the key frame asked with `ready` read: the stream itself then wants nothing.
+    video.video(&aus[0].0, true, 0);
+    let read = Instant::now() + Duration::from_millis(500);
+    while let Some(w) = read.checked_duration_since(Instant::now()) {
+        let _ = tokio::time::timeout(w, c.recv()).await;
+    }
+    rec.lock().unwrap().wants_key = true;
+    // Two seconds of pictures that are not key frames: more than the 60 failures that would end a session.
+    let (mut asked, mut ended) = (0, false);
+    let t0 = Instant::now();
+    for k in 0..90u32 {
+        let i = 1 + (k as usize % 29);
+        assert!(!aus[i].1);
+        video.video(&aus[i].0, false, (k + 1) * 22_222);
+        let due = t0 + Duration::from_millis(22 * (k as u64 + 1));
+        while let Some(w) = due.checked_duration_since(Instant::now()) {
+            match tokio::time::timeout(w, c.recv()).await {
+                Ok(Some(v)) if v["t"] == "keyframe" => asked += 1,
+                Ok(Some(v)) if v["t"] == "error" || v["t"] == "stopped" => ended = true,
+                Ok(None) => {
+                    ended = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(!ended, "skipped units end no session");
+    assert!(asked >= 4, "asked {asked} times in two seconds");
+    // SAFETY: a live core, stopped once.
+    unsafe { luch_core_stop(s.core) };
     let _ = std::fs::remove_dir_all(&s.dir);
 }
 

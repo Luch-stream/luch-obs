@@ -56,7 +56,15 @@ int main(int argc, char **argv)
 		return fail("no X display (run under xvfb-run)");
 	obs_set_nix_platform(OBS_NIX_PLATFORM_X11_EGL);
 	obs_set_nix_platform_display(dpy);
-	if (!obs_startup("en-US", NULL, NULL))
+	/* The module's config (each receiver's id, certificate and pins) and the code file, in a directory of the
+	 * test's own, removed at the end. */
+	char tmp[] = "/tmp/luch-smoke-XXXXXX";
+	if (!mkdtemp(tmp))
+		return fail("mkdtemp");
+	char config[64], code_file[64];
+	snprintf(config, sizeof(config), "%s/config", tmp);
+	snprintf(code_file, sizeof(code_file), "%s/code", tmp);
+	if (!obs_startup("en-US", config, NULL))
 		return fail("obs_startup");
 
 	struct obs_video_info ovi = {0};
@@ -96,21 +104,20 @@ int main(int argc, char **argv)
 	obs_set_output_source(0, src);
 	obs_source_add_audio_capture_callback(src, on_audio, NULL);
 
+	/* The receiver starts on the source's own thread: listening a moment later. */
 	proc_handler_t *ph = obs_source_get_proc_handler(src);
-	calldata_t cd = {0};
-	proc_handler_call(ph, "luch_status", &cd);
-	long long port = calldata_int(&cd, "tls_port");
-	calldata_free(&cd);
+	long long port = 0;
+	for (int i = 0; i < 100 && port <= 0; i++) {
+		calldata_t cd = {0};
+		proc_handler_call(ph, "luch_status", &cd);
+		port = calldata_int(&cd, "tls_port");
+		calldata_free(&cd);
+		if (port <= 0)
+			os_sleep_ms(50);
+	}
 	if (port <= 0)
 		return fail("the receiver does not listen");
 	printf("SMOKE receiver on TLS port %lld\n", port);
-
-	char code_file[] = "/tmp/luch-smoke-code-XXXXXX";
-	int fd = mkstemp(code_file);
-	if (fd < 0)
-		return fail("mkstemp");
-	close(fd);
-	unlink(code_file);
 
 	char port_s[24];
 	snprintf(port_s, sizeof(port_s), "%lld", port);
@@ -150,13 +157,15 @@ int main(int argc, char **argv)
 		kill(pid, SIGKILL);
 		waitpid(pid, &status, 0);
 	}
-	unlink(code_file);
-
 	obs_source_remove_audio_capture_callback(src, on_audio, NULL);
 	obs_set_output_source(0, NULL);
 	obs_source_release(src);
 	obs_shutdown();
 	XCloseDisplay(dpy);
+	char rm[96];
+	snprintf(rm, sizeof(rm), "rm -rf '%s'", tmp);
+	if (system(rm) != 0)
+		fprintf(stderr, "SMOKE: %s left behind\n", tmp);
 
 	if (!wrote)
 		return fail("no pairing code shown");

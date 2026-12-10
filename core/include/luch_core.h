@@ -30,18 +30,24 @@ enum luch_log_level {
 	LUCH_LOG_DEBUG = 400,
 };
 
+/* video_frame's answer for a unit skipped until a key frame. */
+#define LUCH_WANTS_KEYFRAME (-2)
+
 struct luch_core_events {
 	void *ctx;
 	/* A session's picture starts in `codec` ("video/avc", "video/hevc", "video/av01") at about `width` x `height`
-	 * (what the sender said). Writes the decoder's name into `decoder` (at most `decoder_len` bytes with the NUL).
-	 * Returns 0 when it can be decoded. */
-	int (*video_open)(void *ctx, const char *codec, uint32_t width, uint32_t height, char *decoder,
-			  size_t decoder_len);
+	 * (what the sender said). `picture` names it in the calls below: one that comes for an older picture (its close
+	 * can come after the next one opened) is to be left alone. Writes the decoder's name into `decoder` (at most
+	 * `decoder_len` bytes with the NUL). Returns 0 when it can be decoded. */
+	int (*video_open)(void *ctx, uint32_t picture, const char *codec, uint32_t width, uint32_t height,
+			  char *decoder, size_t decoder_len);
 	/* One access unit (Annex B; a temporal unit for AV1), `keyframe` when it holds an IDR, due at `ts_ns`.
-	 * Returns the pictures it put out (0 or more), or a negative number when the decoder failed. */
-	int (*video_frame)(void *ctx, const uint8_t *data, size_t len, int keyframe, uint64_t ts_ns);
+	 * Returns the pictures it put out (0 or more), LUCH_WANTS_KEYFRAME when the decoder skipped it waiting for a
+	 * key frame (the sender is then asked for one), or another negative number when the decoder failed. */
+	int (*video_frame)(void *ctx, uint32_t picture, const uint8_t *data, size_t len, int keyframe,
+			   uint64_t ts_ns);
 	/* The picture ended (the session stopped, or the sender went). */
-	void (*video_close)(void *ctx);
+	void (*video_close)(void *ctx, uint32_t picture);
 	/* 5 ms of sound: `frames` frames of `channels` interleaved 16-bit samples at 48 kHz, due at `ts_ns`. */
 	void (*audio)(void *ctx, const int16_t *pcm, uint32_t frames, uint32_t channels, uint64_t ts_ns);
 	/* The state changed; `sender` and `code` are "" when they do not apply. */

@@ -8,7 +8,12 @@
       forgetting them), FFmpeg decoding with VA-API, unbuffered async video, Opus into the mixer on the same clock.
 - [x] Several sources, several receivers (their own id, pins and ports).
 - [x] Tests: the core end to end through its C ABI; the plugin in a headless libobs; luchd's pairing check against
-      the core. CI on Ubuntu 24.04.
+      the core (by hand). CI on Ubuntu 24.04.
+- [ ] luchd's pairing check in CI (a job that checks out luch-linux and runs it against `core/examples/serve.rs`).
+- [ ] A source renamed keeps the name it is announced under until its settings change (the name is read with them):
+      follow the source's `rename` signal when no network name is set.
+- [ ] A source removed leaves its receiver's directory (`receivers/<uuid>` in the module's config: id, certificate,
+      pins) behind; OBS's undo brings a removed source back with the same uuid, so it is kept for now.
 - [x] Flatpak extension skeleton (`flatpak/`).
 - [ ] Tried with real senders on a real desktop OBS (Android phone, Mac, Windows, luchd, the browser extension).
 - [ ] luch-recv's log lines (`eprintln!`) into OBS's log rather than OBS's stderr.
@@ -23,7 +28,7 @@
   (buildspec, the OBS deps for Windows and macOS), FFmpeg from OBS's own deps, D3D11VA and VideoToolbox decoding,
   signed and notarized macOS package, Windows installer; CI on windows-2022 and macos-14.
 - **HDR.** 10-bit HEVC and AV1 decoded to P010 (hardware) or I010 and shown in OBS's HDR colour spaces (PQ, HLG):
-  the plugin already maps them; to do: say `ten_bit` in the welcome's `hw.video` (luch-recv `Decoder::ten_bit`),
+  the plugin already maps the formats and the transfer (`trc`); to do: say `ten_bit` in the welcome's `hw.video` (luch-recv `Decoder::ten_bit`),
   check against luch-parity's `hdr/` table, and a test with a 10-bit fixture.
 - **The hardware decoders in the welcome.** Today only what FFmpeg decodes on the processor is offered and `hw.video`
   is empty (a sender then prefers H.264). Probing VA-API's profiles (vaQueryConfigProfiles) and offering HEVC and AV1

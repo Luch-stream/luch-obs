@@ -9,23 +9,25 @@ use std::{
     net::Ipv4Addr,
     panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
-    sync::Arc,
+    sync::{atomic::AtomicU32, Arc},
     time::Duration,
 };
 
 pub const LUCH_STATE_IDLE: u32 = crate::obs::IDLE;
 pub const LUCH_STATE_CODE: u32 = crate::obs::CODE;
 pub const LUCH_STATE_SHOWING: u32 = crate::obs::SHOWING;
+pub const LUCH_WANTS_KEYFRAME: i32 = crate::obs::WANTS_KEYFRAME;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LuchCoreEvents {
     pub ctx: *mut c_void,
     pub video_open: Option<
-        unsafe extern "C" fn(*mut c_void, *const c_char, u32, u32, *mut c_char, usize) -> i32,
+        unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32, u32, *mut c_char, usize) -> i32,
     >,
-    pub video_frame: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, i32, u64) -> i32>,
-    pub video_close: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub video_frame:
+        Option<unsafe extern "C" fn(*mut c_void, u32, *const u8, usize, i32, u64) -> i32>,
+    pub video_close: Option<unsafe extern "C" fn(*mut c_void, u32)>,
     pub audio: Option<unsafe extern "C" fn(*mut c_void, *const i16, u32, u32, u64)>,
     pub state: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char)>,
     pub log: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char)>,
@@ -151,6 +153,7 @@ fn start(
         codecs,
         hardware,
         max,
+        pictures: AtomicU32::new(0),
     });
     let opts = luch_recv::Options {
         dir,

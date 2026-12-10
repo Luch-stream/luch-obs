@@ -95,10 +95,14 @@ static bool open_context(struct luch_decoder *d, bool hw)
 				}
 			}
 		}
-		if (d->hw) {
-			d->ctx->hw_device_ctx = av_buffer_ref(d->hw_device);
-			d->ctx->get_format = pick_format;
+		if (!d->hw) {
+			/* No VA-API for it: FFmpeg's own AV1 decoder would decode nothing, so the processor's is opened
+			 * instead, by the caller. */
+			avcodec_free_context(&d->ctx);
+			return false;
 		}
+		d->ctx->hw_device_ctx = av_buffer_ref(d->hw_device);
+		d->ctx->get_format = pick_format;
 	}
 	if (avcodec_open2(d->ctx, d->codec, NULL) < 0) {
 		avcodec_free_context(&d->ctx);
@@ -187,6 +191,9 @@ static bool output(struct luch_decoder *d, const AVFrame *f, uint64_t ts, obs_so
 	frame.height = (uint32_t)f->height;
 	frame.format = format;
 	frame.timestamp = ts;
+	frame.trc = f->color_trc == AVCOL_TRC_SMPTE2084	  ? VIDEO_TRC_PQ
+		    : f->color_trc == AVCOL_TRC_ARIB_STD_B67 ? VIDEO_TRC_HLG
+							     : VIDEO_TRC_DEFAULT;
 	bool full = f->color_range == AVCOL_RANGE_JPEG || f->format == AV_PIX_FMT_YUVJ420P ||
 		    f->format == AV_PIX_FMT_YUVJ422P || f->format == AV_PIX_FMT_YUVJ444P;
 	frame.full_range = full;
@@ -203,7 +210,7 @@ int luch_decoder_push(struct luch_decoder *d, const uint8_t *data, size_t len, b
 	if (!d || !d->ctx)
 		return -1;
 	if (d->waiting_key && !keyframe)
-		return 0;
+		return LUCH_DECODER_WANTS_KEY;
 	d->waiting_key = false;
 	av_packet_unref(d->pkt);
 	if (av_new_packet(d->pkt, (int)len) < 0)

@@ -11,7 +11,7 @@ use luch_recv::{
 use std::{
     ffi::{c_char, CStr, CString},
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Mutex, RwLock,
     },
     time::Instant,
@@ -204,6 +204,8 @@ pub struct ObsMedia {
     pub codecs: Vec<&'static str>,
     pub hardware: Vec<&'static str>,
     pub max: (u32, u32),
+    /// The last picture's number: each opened gets the next, so a late close of one cannot close the one after.
+    pub pictures: AtomicU32,
 }
 
 impl ObsMedia {
@@ -251,9 +253,13 @@ impl Media for ObsMedia {
         let h = msg["video"]["height"].as_u64().unwrap_or(0) as u32;
         let c = cstring(codec);
         let mut name = [0 as c_char; 64];
+        let id = self
+            .pictures
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
         let opened = self.events.with(|e| match e.video_open {
             // SAFETY: the plugin's callback; `name` is as long as said.
-            Some(f) => unsafe { f(e.ctx, c.as_ptr(), w, h, name.as_mut_ptr(), name.len()) },
+            Some(f) => unsafe { f(e.ctx, id, c.as_ptr(), w, h, name.as_mut_ptr(), name.len()) },
             None => -1,
         });
         if opened != Some(0) {
@@ -268,6 +274,8 @@ impl Media for ObsMedia {
         *shown.decoder.lock().unwrap() = decoder;
         Ok(Box::new(Picture {
             events: self.events.clone(),
+            id,
+            wants_key: AtomicBool::new(false),
             codec,
             shown,
             clock: Mutex::new(PtsClock::new()),
@@ -313,8 +321,14 @@ impl Media for ObsMedia {
 /// and then (a frame after a loss, before the next IDR) is no reason to end it.
 const FAILED_IN_A_ROW: u32 = 60;
 
+/// `video_frame`'s answer for a unit the decoder skipped until a key frame (LUCH_WANTS_KEYFRAME).
+pub const WANTS_KEYFRAME: i32 = -2;
+
 struct Picture {
     events: Arc<Events>,
+    id: u32,
+    /// The decoder skipped the last unit waiting for a key frame.
+    wants_key: AtomicBool,
     codec: &'static str,
     shown: Shown,
     clock: Mutex<PtsClock>,
@@ -385,10 +399,14 @@ impl VideoOut for Picture {
         };
         let n = self.events.with(|e| match e.video_frame {
             // SAFETY: the plugin's callback with the unit's bytes.
-            Some(f) => unsafe { f(e.ctx, au.as_ptr(), au.len(), key as i32, ts) },
+            Some(f) => unsafe { f(e.ctx, self.id, au.as_ptr(), au.len(), key as i32, ts) },
             None => 0,
         });
         let Some(n) = n else { return };
+        self.wants_key.store(n == WANTS_KEYFRAME, Ordering::Relaxed);
+        if n == WANTS_KEYFRAME {
+            return;
+        }
         if n < 0 {
             if self.failed.fetch_add(1, Ordering::Relaxed) + 1 >= FAILED_IN_A_ROW {
                 *self.error.lock().unwrap() = Some(format!(
@@ -418,6 +436,10 @@ impl VideoOut for Picture {
     fn shown(&self) -> &Shown {
         &self.shown
     }
+
+    fn wants_keyframe(&self) -> bool {
+        self.wants_key.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for Picture {
@@ -425,7 +447,7 @@ impl Drop for Picture {
         self.events.with(|e| {
             if let Some(f) = e.video_close {
                 // SAFETY: the plugin's callback.
-                unsafe { f(e.ctx) }
+                unsafe { f(e.ctx, self.id) }
             }
         });
     }

@@ -23,7 +23,7 @@
       "buildsystem": "cmake-ninja",
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DLUCH_CARGO_FLAGS=--release;--offline;--locked"
+        "-DLUCH_CARGO_FLAGS=--offline;--locked"
       ],
       "sources": [
         {

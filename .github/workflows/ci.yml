@@ -46,7 +46,7 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUCH_SMOKE=ON \
-            "-DLUCH_CARGO_FLAGS=--release;--locked"
+            "-DLUCH_CARGO_FLAGS=--locked"
           cmake --build build
           cargo build --locked --manifest-path core/Cargo.toml --example sender
       - name: Only OBS's entry points are exported
