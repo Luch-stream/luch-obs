@@ -1,0 +1,48 @@
+# What comes next
+
+## Phase 1 (this): Linux
+
+- [x] The receiver core: luch-recv's network side as a library (luch-linux `media::Media`, without GStreamer and
+      D-Bus), behind a C ABI; the mDNS announcement of its own.
+- [x] The source: properties (name, codecs, largest picture, idle picture, the pairing code, paired senders and
+      forgetting them), FFmpeg decoding with VA-API, unbuffered async video, Opus into the mixer on the same clock.
+- [x] Several sources, several receivers (their own id, pins and ports).
+- [x] Tests: the core end to end through its C ABI; the plugin in a headless libobs; luchd's pairing check against
+      the core. CI on Ubuntu 24.04.
+- [x] Flatpak extension skeleton (`flatpak/`).
+- [ ] Tried with real senders on a real desktop OBS (Android phone, Mac, Windows, luchd, the browser extension).
+- [ ] luch-recv's log lines (`eprintln!`) into OBS's log rather than OBS's stderr.
+- [ ] A release: the built `.so` and data as a tarball, and the Flatpak built in CI.
+
+## Phase 2: Windows and macOS, HDR, more than one sender
+
+- **Windows and macOS builds.** luch-recv's network side has Linux-only parts to make portable first, in
+  luch-linux: `ifname_of` (getifaddrs) and `SO_BINDTODEVICE` in session.rs, the key file's mode in tls.rs, libopus
+  opened as `libopus.so.0` (opus.rs). The timestamps: OBS's clock is QueryPerformanceCounter on Windows and
+  mach_absolute_time on macOS, not CLOCK_MONOTONIC (core/src/clock.rs). Then CMake per obs-plugintemplate
+  (buildspec, the OBS deps for Windows and macOS), FFmpeg from OBS's own deps, D3D11VA and VideoToolbox decoding,
+  signed and notarized macOS package, Windows installer; CI on windows-2022 and macos-14.
+- **HDR.** 10-bit HEVC and AV1 decoded to P010 (hardware) or I010 and shown in OBS's HDR colour spaces (PQ, HLG):
+  the plugin already maps them; to do: say `ten_bit` in the welcome's `hw.video` (luch-recv `Decoder::ten_bit`),
+  check against luch-parity's `hdr/` table, and a test with a 10-bit fixture.
+- **The hardware decoders in the welcome.** Today only what FFmpeg decodes on the processor is offered and `hw.video`
+  is empty (a sender then prefers H.264). Probing VA-API's profiles (vaQueryConfigProfiles) and offering HEVC and AV1
+  as hardware would let senders pick them by themselves.
+- **Asking in OBS.** An OBS source cannot answer "allow?" today: older senders without encryption and a second
+  sender while one shows are refused. A dock (Qt, obs-frontend-api) with Allow/Deny and the code would.
+- **Several senders at once into one scene** (a source per sender, made as they come) and sync groups.
+- **Parity.** luch-parity drives senders against fake TVs; a receiver side (one scenario set, each receiver checked
+  against the same sender driver) would cover this plugin, luch-recv, Mac, Windows and Android receivers alike.
+
+## Phase 3: photos, media, presentations
+
+What a TV receiver also takes (PROTOCOL.md 4d onward): photos (`mode: photos`), cast media (a link or a file the
+receiver plays itself, with its controls), PDF and presentations, "now playing" with artwork. In OBS: the picture as
+the source's frame, media played by an internal media source (obs-ffmpeg's) whose output this source forwards, and
+the now-playing text as a property or a separate text source.
+
+## Needs the project's owner
+
+- The ALS mirror `altlinux.space/Luch/luch-obs` (created by the owner; then this repository is pushed there too).
+- A listing on the OBS forums (Resources → Plugins), and Flathub (`com.obsproject.Studio.Plugin.Luch`): submissions
+  in the owner's name.

@@ -1,0 +1,40 @@
+{
+  "id": "com.obsproject.Studio.Plugin.Luch",
+  "runtime": "com.obsproject.Studio",
+  "runtime-version": "stable",
+  "sdk": "org.kde.Sdk//6.8",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+  "build-extension": true,
+  "separate-locales": false,
+  "appstream-compose": false,
+  "build-options": {
+    "prefix": "/app/plugins/Luch",
+    "prepend-path": "/usr/lib/sdk/rust-stable/bin",
+    "prepend-pkg-config-path": "/app/lib/pkgconfig",
+    "env": {
+      "CARGO_HOME": "/run/build/luch-obs/cargo",
+      "CARGO_NET_OFFLINE": "true",
+      "CMAKE_PREFIX_PATH": "/app"
+    }
+  },
+  "modules": [
+    {
+      "name": "luch-obs",
+      "buildsystem": "cmake-ninja",
+      "config-opts": [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLUCH_CARGO_FLAGS=--release;--offline;--locked"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".."
+        },
+        "cargo-sources.json"
+      ],
+      "post-install": [
+        "install -Dm644 flatpak/com.obsproject.Studio.Plugin.Luch.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo"
+      ]
+    }
+  ]
+}

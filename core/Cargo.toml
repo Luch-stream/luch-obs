@@ -1,0 +1,34 @@
+[package]
+name = "luch-obs-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Luch receiver's network side (luch-linux's luch-recv) behind a C ABI, for the OBS source"
+publish = false
+
+[lib]
+name = "luch_obs_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# The receiver: control, pairing, TLS, sealed media, sessions, the sound's playout. Pinned by commit: the OBS
+# source and luch-linux move at their own pace.
+luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "9a95e35a", default-features = false }
+luch-proto = { git = "https://github.com/Luch-stream/luch-linux", rev = "9a95e35a", features = ["crypt"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+serde_json = "1"
+libc = "0.2"
+# The announcement: OBS runs where Avahi may not be reachable (Flatpak, Windows, macOS).
+mdns-sd = "0.13"
+
+[dev-dependencies]
+luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "9a95e35a", default-features = false, features = ["testing"] }
+
+[[example]]
+name = "sender"
+
+[[example]]
+name = "serve"
+
+[profile.release]
+debug = 1

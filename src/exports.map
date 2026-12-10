@@ -1,0 +1,7 @@
+/* Only what OBS calls: the Rust core's symbols (and its standard library's) stay inside the module. */
+{
+	global:
+		obs_module_*;
+	local:
+		*;
+};

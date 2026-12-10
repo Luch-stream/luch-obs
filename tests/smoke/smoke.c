@@ -1,0 +1,171 @@
+/* The plugin in a real libobs, headless (an X server such as Xvfb, OpenGL in software is enough): the module is
+ * loaded, a "Luch Receiver" source made and put on the output, and a sender (core/examples/sender.rs) pairs with the
+ * code the source shows and mirrors H.264 with Opus sound. Passes once the source is the stream's size and OBS's
+ * mixer got the tone.
+ *
+ *     luch-obs-smoke MODULE.so DATA_DIR SENDER FIXTURE.h264
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include <obs.h>
+#include <obs-module.h>
+#include <obs-nix-platform.h>
+#include <util/platform.h>
+#include <X11/Xlib.h>
+#include <math.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static volatile long loud_frames;
+static volatile long audio_frames;
+
+static void on_audio(void *param, obs_source_t *source, const struct audio_data *a, bool muted)
+{
+	(void)param;
+	(void)source;
+	(void)muted;
+	const float *left = (const float *)a->data[0];
+	if (!left)
+		return;
+	audio_frames += a->frames;
+	for (uint32_t i = 0; i < a->frames; i++) {
+		if (fabsf(left[i]) > 0.05f) {
+			loud_frames += a->frames;
+			break;
+		}
+	}
+}
+
+static int fail(const char *why)
+{
+	fprintf(stderr, "SMOKE FAIL: %s\n", why);
+	return 1;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc != 5) {
+		fprintf(stderr, "usage: luch-obs-smoke MODULE.so DATA_DIR SENDER FIXTURE.h264\n");
+		return 2;
+	}
+	Display *dpy = XOpenDisplay(NULL);
+	if (!dpy)
+		return fail("no X display (run under xvfb-run)");
+	obs_set_nix_platform(OBS_NIX_PLATFORM_X11_EGL);
+	obs_set_nix_platform_display(dpy);
+	if (!obs_startup("en-US", NULL, NULL))
+		return fail("obs_startup");
+
+	struct obs_video_info ovi = {0};
+	ovi.graphics_module = "libobs-opengl";
+	ovi.fps_num = 30;
+	ovi.fps_den = 1;
+	ovi.base_width = ovi.output_width = 640;
+	ovi.base_height = ovi.output_height = 360;
+	ovi.output_format = VIDEO_FORMAT_NV12;
+	ovi.colorspace = VIDEO_CS_709;
+	ovi.range = VIDEO_RANGE_PARTIAL;
+	ovi.scale_type = OBS_SCALE_BICUBIC;
+	ovi.gpu_conversion = true;
+	int r = obs_reset_video(&ovi);
+	if (r != OBS_VIDEO_SUCCESS) {
+		fprintf(stderr, "obs_reset_video: %d\n", r);
+		return fail("no video (OpenGL)");
+	}
+	struct obs_audio_info ai = {.samples_per_sec = 48000, .speakers = SPEAKERS_STEREO};
+	if (!obs_reset_audio(&ai))
+		return fail("no audio");
+
+	obs_module_t *mod = NULL;
+	if (obs_open_module(&mod, argv[1], argv[2]) != MODULE_SUCCESS)
+		return fail("the module does not open");
+	if (!obs_init_module(mod))
+		return fail("the module does not load");
+
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "network_name", "OBS: Smoke");
+	obs_data_set_string(settings, "listen", "127.0.0.1");
+	obs_data_set_bool(settings, "announce", false);
+	obs_source_t *src = obs_source_create("luch_receiver", "Smoke", settings, NULL);
+	obs_data_release(settings);
+	if (!src)
+		return fail("no luch_receiver source");
+	obs_set_output_source(0, src);
+	obs_source_add_audio_capture_callback(src, on_audio, NULL);
+
+	proc_handler_t *ph = obs_source_get_proc_handler(src);
+	calldata_t cd = {0};
+	proc_handler_call(ph, "luch_status", &cd);
+	long long port = calldata_int(&cd, "tls_port");
+	calldata_free(&cd);
+	if (port <= 0)
+		return fail("the receiver does not listen");
+	printf("SMOKE receiver on TLS port %lld\n", port);
+
+	char code_file[] = "/tmp/luch-smoke-code-XXXXXX";
+	int fd = mkstemp(code_file);
+	if (fd < 0)
+		return fail("mkstemp");
+	close(fd);
+	unlink(code_file);
+
+	char port_s[24];
+	snprintf(port_s, sizeof(port_s), "%lld", port);
+	pid_t pid = fork();
+	if (pid == 0) {
+		execl(argv[3], argv[3], port_s, code_file, argv[4], "6", (char *)NULL);
+		_exit(127);
+	}
+
+	bool wrote = false, sized = false, sounded = false;
+	uint64_t until = os_gettime_ns() + 30000000000ULL;
+	while (os_gettime_ns() < until && !(sized && sounded)) {
+		calldata_t c = {0};
+		proc_handler_call(ph, "luch_status", &c);
+		const char *code = calldata_string(&c, "code");
+		if (!wrote && calldata_int(&c, "state") == 1 && code && *code) {
+			FILE *f = fopen(code_file, "w");
+			if (f) {
+				fputs(code, f);
+				fclose(f);
+				wrote = true;
+				printf("SMOKE code shown: %s\n", code);
+			}
+		}
+		calldata_free(&c);
+		sized = obs_source_get_width(src) == 320 && obs_source_get_height(src) == 240;
+		sounded = loud_frames >= 48000 / 2;
+		os_sleep_ms(50);
+	}
+	printf("SMOKE source %ux%u, sound %ld frames (%ld loud)\n", obs_source_get_width(src),
+	       obs_source_get_height(src), audio_frames, loud_frames);
+
+	int status = 0;
+	for (int i = 0; i < 200 && waitpid(pid, &status, WNOHANG) == 0; i++)
+		os_sleep_ms(50);
+	if (waitpid(pid, &status, WNOHANG) == 0) {
+		kill(pid, SIGKILL);
+		waitpid(pid, &status, 0);
+	}
+	unlink(code_file);
+
+	obs_source_remove_audio_capture_callback(src, on_audio, NULL);
+	obs_set_output_source(0, NULL);
+	obs_source_release(src);
+	obs_shutdown();
+	XCloseDisplay(dpy);
+
+	if (!wrote)
+		return fail("no pairing code shown");
+	if (!sized)
+		return fail("the picture did not reach the source");
+	if (!sounded)
+		return fail("the sound did not reach OBS's mixer");
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		return fail("the sender failed");
+	printf("SMOKE OK\n");
+	return 0;
+}

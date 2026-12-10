@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="addon">
+  <id>com.obsproject.Studio.Plugin.Luch</id>
+  <extends>com.obsproject.Studio</extends>
+  <name>Luch Receiver</name>
+  <summary>Mirror a phone's or a computer's screen and sound into OBS over the home network</summary>
+  <url type="homepage">https://github.com/Luch-stream/luch-obs</url>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <releases>
+    <release version="0.1.0" date="2026-12-10"/>
+  </releases>
+</component>

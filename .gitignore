@@ -1,0 +1,6 @@
+build/
+core/target/
+pkg/
+*.tar.gz
+flatpak/build/
+flatpak/.flatpak-builder/
