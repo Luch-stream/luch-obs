@@ -49,8 +49,9 @@ Description: Luch Receiver for OBS Studio
 CONTROL
 dpkg-deb --root-owner-group -Zxz --build "$d" "$out/obs-luch-receiver_${version}_$deb_arch.deb" >/dev/null
 
-# .rpm: Fedora, openSUSE and ALT keep them in /usr/lib64/obs-plugins. rpmbuild adds what the module links to
-# (libobs.so.30, libva.so.2) to its requirements by itself.
+# .rpm: Fedora, openSUSE and ALT keep them in /usr/lib64/obs-plugins. The module links to libobs.so.0, the name
+# every OBS has (Ubuntu 24.04's OBS 30 is only that; the others install it next to libobs.so.30), but no package
+# says it provides it: the requirement is OBS itself instead.
 r=$work/rpm
 mkdir -p "$r/SOURCES" "$r/SPECS"
 cp "$so" "$r/SOURCES/luch-receiver.so"
@@ -66,6 +67,7 @@ URL: https://github.com/Luch-stream/luch-obs
 Requires: obs-studio >= 30
 %global debug_package %{nil}
 %global __strip /bin/true
+%global __requires_exclude ^libobs\\.so
 %description
 An OBS source that is a Luch receiver: phones, Macs, Windows and Linux computers
 running Luch find it on the network and mirror their screen and sound into it.

@@ -45,7 +45,7 @@ jobs:
           workspaces: core
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUCH_SMOKE=ON \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUCH_SMOKE=ON -DCMAKE_INSTALL_PREFIX=/usr \
             "-DLUCH_CARGO_FLAGS=--locked"
           cmake --build build
           cargo build --locked --manifest-path core/Cargo.toml --example sender
@@ -59,6 +59,6 @@ jobs:
             core/target/debug/examples/sender core/tests/fixtures/testsrc-320x240.h264
       - name: Found where OBS looks, once installed (the system's paths and the user's)
         run: |
-          sudo cmake --install build --prefix /usr
+          sudo cmake --install build
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-receiver-smoke --search - - \
             core/target/debug/examples/sender core/tests/fixtures/testsrc-320x240.h264

@@ -9,7 +9,7 @@ OBS's log).
 
     flatpak install --user luch-receiver-VERSION-flatpak-x86_64.flatpak
 
-(`-aarch64.flatpak` on ARM). It is an extension of `com.obsproject.Studio`; remove it with
+(x86_64 only: Flathub has no OBS for ARM). It is an extension of `com.obsproject.Studio`; remove it with
 `flatpak uninstall --user com.obsproject.Studio.Plugin.LuchReceiver`.
 
 ## Ubuntu, Debian, Linux Mint
@@ -43,7 +43,7 @@ when that OBS is installed). `sh install.sh --uninstall` removes it.
 
     flatpak install --user luch-receiver-ВЕРСИЯ-flatpak-x86_64.flatpak
 
-(на ARM — `-aarch64.flatpak`). Это расширение `com.obsproject.Studio`; удаление:
+(только x86_64: во Flathub нет OBS для ARM). Это расширение `com.obsproject.Studio`; удаление:
 `flatpak uninstall --user com.obsproject.Studio.Plugin.LuchReceiver`.
 
 ## Ubuntu, Debian, Linux Mint

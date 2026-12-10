@@ -42,7 +42,8 @@ sender ── TLS control, UDP media ──> core/ (Rust staticlib)            s
 ## Installing
 
 Every release (<https://github.com/Luch-stream/luch-obs/releases>) has a Flatpak extension for OBS from Flathub, a
-.deb, an .rpm and a tarball for the user's own plugin directory, for x86_64 and aarch64; OBS 30 or newer.
+.deb, an .rpm and a tarball for the user's own plugin directory, for x86_64 and aarch64 (the Flatpak x86_64 only:
+Flathub has no OBS for aarch64); OBS 30 or newer.
 [packaging/INSTALL.md](packaging/INSTALL.md) says how to install each (in English and Russian). The release's module
 carries its own FFmpeg decoders (H.264, HEVC, AV1 with dav1d, VA-API), so it loads in any distribution's OBS.
 
@@ -55,9 +56,9 @@ ALS.
 Needs OBS's development files (`libobs-dev` on Debian and Ubuntu, `obs-studio-devel` elsewhere), FFmpeg's
 (`libavcodec`, `libavutil`), CMake, a C compiler and Rust (stable). libopus is opened at run time (every OBS has it).
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-    cmake --build build
-    sudo cmake --install build --prefix /usr          # or copy luch-receiver.so to ~/.config/obs-studio/plugins/luch-receiver/bin/64bit/
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr   # /usr at configure time:
+    cmake --build build                                                                  # Debian's multiarch libdir
+    sudo cmake --install build                                 # or copy luch-receiver.so to ~/.config/obs-studio/plugins/luch-receiver/bin/64bit/
                                                      # and data/ to ~/.config/obs-studio/plugins/luch-receiver/data/
 
 Flatpak: [flatpak/](flatpak/README.md) has the extension's skeleton (`com.obsproject.Studio.Plugin.LuchReceiver`).

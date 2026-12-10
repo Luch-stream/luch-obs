@@ -19,9 +19,9 @@ jobs:
         run: |
           tag=${GITHUB_REF_NAME}
           api=https://api.github.com/repos/Luch-stream/luch-obs/releases/tags/$tag
-          # 9 files: tarball, .deb, .rpm and .flatpak for x86_64 and aarch64, and SHA256SUMS.
+          # 8 files: tarball, .deb and .rpm for x86_64 and aarch64, the x86_64 .flatpak, and SHA256SUMS.
           for i in $(seq 1 120); do
-            if curl -fsSL "$api" -o gh.json && [ "$(jq '.assets | length' gh.json)" -ge 9 ]; then
+            if curl -fsSL "$api" -o gh.json && [ "$(jq '.assets | length' gh.json)" -ge 8 ]; then
               echo "GitHub's release is complete"; exit 0
             fi
             echo "waiting for GitHub's release ($i)"; sleep 60

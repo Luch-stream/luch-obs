@@ -18,6 +18,7 @@
 #include <obs-nix-platform.h>
 #include <util/platform.h>
 #include <X11/Xlib.h>
+#include <dlfcn.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -110,7 +111,18 @@ int main(int argc, char **argv)
 		return fail("obs_startup");
 
 	struct obs_video_info ovi = {0};
-	ovi.graphics_module = "libobs-opengl";
+	/* Unversioned only with the development files: Ubuntu's and ALT's OBS have only the versioned one. */
+	static const char *const gl[] = {"libobs-opengl.so.30", "libobs-opengl.so.0", "libobs-opengl.so.1",
+					  "libobs-opengl"};
+	ovi.graphics_module = gl[3];
+	for (size_t i = 0; i < sizeof(gl) / sizeof(gl[0]) - 1; i++) {
+		void *h = dlopen(gl[i], RTLD_LAZY);
+		if (h) {
+			dlclose(h);
+			ovi.graphics_module = gl[i];
+			break;
+		}
+	}
 	ovi.fps_num = 30;
 	ovi.fps_den = 1;
 	ovi.base_width = ovi.output_width = 640;
