@@ -217,7 +217,12 @@ jobs:
           sha256sum * > SHA256SUMS
           ls -l
           v=${GITHUB_REF_NAME#v}
-          sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g" ../packaging/INSTALL.md > notes.md
+          # GitHub turns each newline of the notes into a line break: a paragraph's wrapped lines are joined first
+          # (headings, indented commands and blank lines stay as they are).
+          awk '/^$/ || /^#/ || /^    / || /^---/ { if (p != "") print p; p = ""; print; next }
+               { p = (p == "") ? $0 : p " " $0 }
+               END { if (p != "") print p }' ../packaging/INSTALL.md |
+            sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g" > notes.md
           gh release create "$GITHUB_REF_NAME" --title "Luch Receiver for OBS $GITHUB_REF_NAME" \
             --notes-file notes.md 2>/dev/null || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           rm notes.md

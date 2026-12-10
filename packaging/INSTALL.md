@@ -2,7 +2,7 @@
 
 Needs OBS Studio 30 or newer on Linux (x86_64 or aarch64). After installing, restart OBS and add a source:
 **+ → Luch Receiver**. Send to it from any Luch sender (phone, Mac, Windows, Linux, the browser extension): it is
-listed as "OBS: <source name>". The first time, the sender asks for a code: it is in the source's properties (and in
+listed as "OBS: *source name*". The first time, the sender asks for a code: it is in the source's properties (and in
 OBS's log).
 
 The commands below name the x86_64 files; on ARM (aarch64) take the files with `aarch64` (`arm64` for the .deb)
@@ -40,7 +40,7 @@ when that OBS is installed). `sh install.sh --uninstall` removes it.
 
 Нужен OBS Studio 30 или новее на Linux (x86_64 или aarch64). После установки перезапустите OBS и добавьте источник:
 **+ → Luch Receiver**. Отправляйте на него с любого отправителя Луча (телефон, Mac, Windows, Linux, расширение
-браузера): он виден как «OBS: <имя источника>». В первый раз отправитель попросит код: он в свойствах источника
+браузера): он виден как «OBS: *имя источника*». В первый раз отправитель попросит код: он в свойствах источника
 (и в журнале OBS).
 
 В командах ниже названия файлов для x86_64; на ARM (aarch64) берите файлы с `aarch64` в названии (`arm64` у .deb).
