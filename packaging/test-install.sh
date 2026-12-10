@@ -1,7 +1,8 @@
 #!/bin/sh
 # In a fresh container of a distribution: OBS from its own repositories, then one of the release's packages
 # installed as a person would, then the smoke test finds the module where OBS looks for it, loads it in OBS's
-# libobs, pairs a sender and mirrors into it (picture and sound).
+# libobs, pairs a sender and mirrors into it (picture and sound). OBS itself is started first: its log must say it
+# loaded the plugin from where the package put it.
 #
 #   sh packaging/test-install.sh tarball|deb|rpm DIST_DIR      (DIST_DIR: the packages, luch-receiver-smoke,
 #                                                               sender and the test picture)
@@ -40,18 +41,42 @@ tarball)
 	;;
 deb)
 	apt-get install -y -qq "$dist"/obs-luch-receiver_*_amd64.deb >/dev/null
-	bin=- data=-
+	so=$(dpkg -L obs-luch-receiver | grep '/luch-receiver\.so$')
 	;;
 rpm)
 	case "$ID" in
 	fedora) dnf install -y -q "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
 	altlinux) apt-get install -y -qq "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
 	esac
-	bin=- data=-
+	so=$(rpm -ql obs-luch-receiver | grep '/luch-receiver\.so$')
 	;;
 esac
+if [ -n "${so:-}" ]; then
+	echo "the package put the module at $so"
+	bin=$(dirname "$so") data=/usr/share/obs/obs-plugins/%module%
+fi
 
 Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
-export DISPLAY=:99
+export DISPLAY=:99 QT_QPA_PLATFORM=xcb
 sleep 2
+
+# OBS itself, as a person starts it: its own log says whether it found and loaded the plugin.
+logs="$HOME/.config/obs-studio/logs"
+obs --disable-shutdown-check >/tmp/obs.out 2>&1 &
+obs=$!
+for _ in $(seq 1 60); do
+	grep -qs "\[luch-obs\] loaded" "$logs"/* && break
+	sleep 1
+done
+kill $obs 2>/dev/null || true
+wait $obs 2>/dev/null || true
+if ! grep -hs "luch" "$logs"/*; then
+	echo "OBS did not load the plugin; its output and log:" >&2
+	tail -30 /tmp/obs.out >&2
+	cat "$logs"/* 2>/dev/null | grep -iE "plugin|module|error" | tail -30 >&2
+	exit 1
+fi
+grep -qs "\[luch-obs\] loaded" "$logs"/* || { echo "OBS did not load the plugin" >&2; exit 1; }
+
+# Then a sender pairs with it and mirrors into it, in OBS's libobs.
 timeout 120 "$dist/luch-receiver-smoke" --search "$bin" "$data" "$dist/sender" "$dist/testsrc-320x240.h264"

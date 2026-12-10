@@ -180,7 +180,8 @@ jobs:
           chmod +x kit/luch-receiver-smoke kit/sender
           Xvfb :99 -screen 0 1280x720x24 &
           sleep 2
-          timeout 180 flatpak run --user --env=DISPLAY=:99 --env=LD_LIBRARY_PATH=/app/lib --socket=x11 --nosocket=wayland \
+          # --socket=x11 shares the display of flatpak's own environment.
+          DISPLAY=:99 timeout 180 flatpak run --user --env=LD_LIBRARY_PATH=/app/lib --socket=x11 --nosocket=wayland \
             --filesystem="$PWD" --command="$PWD/kit/luch-receiver-smoke" com.obsproject.Studio --search \
             /app/plugins/lib/obs-plugins '/app/plugins/share/obs/obs-plugins/%module%' \
             "$PWD/kit/sender" "$PWD/kit/testsrc-320x240.h264"
