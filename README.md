@@ -4,25 +4,26 @@
 
 <h1 align="center">Luch for OBS</h1>
 
-<p align="center"><b>Project anything, anywhere.</b></p>
-
-<p align="center">A Luch receiver inside OBS Studio: any phone or computer mirrors its screen and sound straight into your scene.</p>
+<p align="center">
+  <b>Project anything, anywhere.</b><br>
+  A Luch receiver inside OBS Studio: any phone or computer mirrors its screen and sound straight into your scene.
+</p>
 
 <p align="center">
-  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-obs?style=flat-square&label=release&color=FF9F43" alt="Latest release"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-obs?style=flat-square&label=release" alt="Latest release"></a>
   <a href="https://github.com/Luch-stream/luch-obs/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-obs/total?style=flat-square&label=downloads" alt="Downloads"></a>
-  <a href="https://github.com/Luch-stream/luch-obs/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
   <a href="https://github.com/Luch-stream/luch-obs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-obs/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Luch-stream/luch-android"><img src="https://img.shields.io/badge/Android-555?style=flat-square&logo=android&logoColor=white" alt="Android"></a>
-  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B&logoColor=white" alt="Windows"></a>
   <a href="https://github.com/Luch-stream/luch-mac"><img src="https://img.shields.io/badge/macOS-555?style=flat-square&logo=apple&logoColor=white" alt="macOS"></a>
   <a href="https://github.com/Luch-stream/luch-linux"><img src="https://img.shields.io/badge/Linux-555?style=flat-square&logo=linux&logoColor=white" alt="Linux"></a>
   <a href="https://github.com/Luch-stream/luch-deck"><img src="https://img.shields.io/badge/Steam%20Deck-555?style=flat-square&logo=steamdeck&logoColor=white" alt="Steam Deck"></a>
-  <img src="https://img.shields.io/badge/OBS-FF9F43?style=flat-square&logo=obsstudio&logoColor=white" alt="OBS (you are here)">
-  <a href="https://chromewebstore.google.com/detail/luch-%E2%80%94-send-videos-to-a-t/ekjbcgaelnobmdedabnbedpflgphhdfk"><img src="https://img.shields.io/badge/Browser%20extension-555?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser extension"></a>
+  <img src="https://img.shields.io/badge/OBS-FF9F43?style=flat-square&logo=obsstudio&logoColor=white" alt="OBS (this repository)">
+  <a href="https://github.com/Luch-stream/luch-linux/tree/main/browser-extension"><img src="https://img.shields.io/badge/Browser%20extension-555?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser extension"></a>
   <a href="https://luch-stream.github.io/"><img src="https://img.shields.io/badge/Docs-555?style=flat-square&logo=readthedocs&logoColor=white" alt="Docs"></a>
 </p>
 
@@ -35,11 +36,13 @@
   <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/badge/tar.gz-any%20Linux-555?style=for-the-badge&logo=linux&logoColor=white" alt="Tarball"></a>
 </p>
 
-Linux with OBS Studio 30 or newer. One line in a terminal, no root (x86_64; for ARM, take the `aarch64` file):
+Linux with OBS Studio 30 or newer. Paste this into a terminal, no root needed. It always takes the latest release (x86_64; on ARM, write `aarch64` in both places):
 
 ```sh
-cd "$(mktemp -d)" && curl -fsSL https://github.com/Luch-stream/luch-obs/releases/download/v0.1.0/luch-receiver-0.1.0-linux-x86_64.tar.gz \
-  | tar xz && sh luch-receiver-0.1.0-linux-x86_64/install.sh
+u=https://github.com/Luch-stream/luch-obs/releases
+v=$(curl -fsSLo /dev/null -w '%{url_effective}' $u/latest) && v=${v##*/v} && cd "$(mktemp -d)" \
+  && curl -fsSL $u/download/v$v/luch-receiver-$v-linux-x86_64.tar.gz | tar xz \
+  && sh luch-receiver-$v-linux-x86_64/install.sh
 ```
 
 Restart OBS and add a source: **+ → Luch Receiver**. It shows up on your senders as "OBS: *source name*".
@@ -82,7 +85,7 @@ Packages, ARM and the Flatpak: [packaging/INSTALL.md](packaging/INSTALL.md).
 - [The Flatpak extension](flatpak/README.md)
 - [The Luch docs portal](https://luch-stream.github.io/): installing, using Luch, building on it
 
-## Contributing
+## Contributing & thanks
 
 Bugs and ideas: [issues](https://github.com/Luch-stream/luch-obs/issues). Thanks to everyone who helped:
 

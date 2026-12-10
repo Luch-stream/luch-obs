@@ -21,7 +21,8 @@
       decoded on the GPU (VA-API) in 6-7 ms, about 10 ms end to end by the sender's estimate (2026-12-10).
 - [ ] The same with the other senders (Android phone, Windows, luchd, the browser extension).
 - [ ] luch-recv's log lines (`eprintln!`) into OBS's log rather than OBS's stderr.
-- [ ] A release: the built `.so` and data as a tarball, and the Flatpak built in CI.
+- [x] A release: v0.1.0 (2026-12-10) ships tarballs, .deb and .rpm for x86_64 and aarch64 and the x86_64 Flatpak,
+      each installed and run on fresh distributions (and inside OBS's Flatpak) by the release workflow.
 
 ## Phase 2: Windows and macOS, HDR, more than one sender
 
@@ -52,6 +53,6 @@ the now-playing text as a property or a separate text source.
 
 ## Needs the project's owner
 
-- The ALS mirror `altlinux.space/Luch/luch-obs` (created by the owner; then this repository is pushed there too).
+- ~~The ALS mirror~~: done, [altlinux.space/Luch/luch-obs](https://altlinux.space/Luch/luch-obs) gets every push and release.
 - A listing on the OBS forums (Resources → Plugins), and Flathub (`com.obsproject.Studio.Plugin.LuchReceiver`): submissions
   in the owner's name.

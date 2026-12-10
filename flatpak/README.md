@@ -1,7 +1,11 @@
-# Flatpak extension (skeleton)
+# Flatpak extension
 
 `com.obsproject.Studio.Plugin.LuchReceiver`: the plugin as an extension of OBS Studio's Flatpak, installed under
-`/app/plugins/LuchReceiver`, where OBS's Flatpak looks for plugins. Not built in CI yet and not on Flathub.
+`/app/plugins/LuchReceiver`, where OBS's Flatpak looks for plugins. Each release ships it as a bundle,
+`luch-receiver-VERSION-flatpak-x86_64.flatpak` (x86_64 only: Flathub has no OBS for aarch64). The release workflow
+(`.github/workflows/release.yml`, job `flatpak`) builds it with `flatpak-builder`, installs it next to OBS from Flathub
+and runs the smoke test inside OBS's sandbox; run by hand (workflow_dispatch) it builds and checks without publishing.
+It is not on Flathub yet.
 
 Flatpak builds offline: the Rust core's crates are sources of their own, in `cargo-sources.json` (committed). After
 a change of `core/Cargo.lock` it is made again with
@@ -19,5 +23,5 @@ plugin's own mDNS responder, not Avahi over D-Bus (which the sandbox does not re
 the one OBS's Flatpak ships (`/app/lib`). The SDK (`org.freedesktop.Sdk//26.08`) is the runtime OBS 33's Flatpak
 runs on (`flatpak info com.obsproject.Studio`): check it again before a release.
 
-Before Flathub: a CI job running `flatpak-builder`, screenshots and
-release notes in the metainfo, and the submission (a pull request to flathub/flathub, which the project's owner makes).
+Before Flathub: screenshots and release notes in the metainfo, and the submission (a pull request to
+flathub/flathub, which the project's owner makes).
