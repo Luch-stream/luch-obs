@@ -14,7 +14,7 @@
       follow the source's `rename` signal when no network name is set.
 - [ ] A source removed leaves its receiver's directory (`receivers/<uuid>` in the module's config: id, certificate,
       pins) behind; OBS's undo brings a removed source back with the same uuid, so it is kept for now.
-- [x] Flatpak extension skeleton (`flatpak/`).
+- [x] Flatpak extension (`flatpak/`), its crates in `cargo-sources.json` (an offline cargo build from them checked).
 - [ ] Tried with real senders on a real desktop OBS (Android phone, Mac, Windows, luchd, the browser extension).
 - [ ] luch-recv's log lines (`eprintln!`) into OBS's log rather than OBS's stderr.
 - [ ] A release: the built `.so` and data as a tarball, and the Flatpak built in CI.
