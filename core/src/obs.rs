@@ -169,10 +169,6 @@ pub struct Person {
 
 impl Prompt for Person {
     fn code(&self, sender: &str, code: &str) -> Asked {
-        self.status.events.log(
-            LOG_INFO,
-            &format!("{sender} wants to pair: the code is in the source's properties"),
-        );
         self.status.code(sender, code);
         let status = self.status.clone();
         Asked::new(Some(Box::new(move || status.code_gone()))).0

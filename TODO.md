@@ -15,7 +15,11 @@
 - [ ] A source removed leaves its receiver's directory (`receivers/<uuid>` in the module's config: id, certificate,
       pins) behind; OBS's undo brings a removed source back with the same uuid, so it is kept for now.
 - [x] Flatpak extension (`flatpak/`), its crates in `cargo-sources.json` (an offline cargo build from them checked).
-- [ ] Tried with real senders on a real desktop OBS (Android phone, Mac, Windows, luchd, the browser extension).
+- [x] Tried on a real desktop OBS: OBS 33.0.3 (Flathub Flatpak) on a laptop with ALT Atomic and GNOME, the plugin
+      built on Ubuntu 26.04 (FFmpeg 8, the Flatpak's libavcodec.so.62) and put in the user's plugin directory. The Mac
+      (Luch.app) found it by mDNS, paired with its code and mirrored HEVC 1662x1080 at 57-58 fps with Opus sound,
+      decoded on the GPU (VA-API) in 6-7 ms, about 10 ms end to end by the sender's estimate (2026-12-10).
+- [ ] The same with the other senders (Android phone, Windows, luchd, the browser extension).
 - [ ] luch-recv's log lines (`eprintln!`) into OBS's log rather than OBS's stderr.
 - [ ] A release: the built `.so` and data as a tarball, and the Flatpak built in CI.
 

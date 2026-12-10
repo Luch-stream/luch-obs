@@ -167,9 +167,11 @@ static void ev_state(void *ctx, enum luch_state state, const char *sender, const
 	snprintf(s->sender, sizeof(s->sender), "%s", sender);
 	snprintf(s->code, sizeof(s->code), "%s", code);
 	pthread_mutex_unlock(&s->mutex);
+	/* In the log too, as luch-recv tells it where there is no desktop to show it: a code is good for this one
+	 * pairing only, and OBS can be run without its window (a remote machine, obs-websocket). */
 	if (state == LUCH_STATE_CODE)
-		blog(LOG_INFO, "[luch-obs] %s: %s wants to pair; the code is in the source's properties",
-		     obs_source_get_name(s->source), sender);
+		blog(LOG_INFO, "[luch-obs] %s: %s wants to pair, code %s (also in the source's properties)",
+		     obs_source_get_name(s->source), sender, code);
 	refresh_later(s);
 }
 
