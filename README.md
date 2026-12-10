@@ -1,94 +1,92 @@
-# Luch for OBS Studio
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Luch-stream/luch-linux/main/assets/luch.png" width="128" height="128" alt="Luch">
+</p>
 
-An OBS Studio source that is a [Luch](https://github.com/Luch-stream/luch-linux) receiver: add a **Luch Receiver**
-source and it appears on the home network like a Luch TV ("OBS: <source name> · Luch"). Any Luch sender (the Android
-phone, a Mac, Windows, Linux's `luchd`, the browser extension) mirrors its screen to it, and its picture and sound
-land in the scene and the audio mixer, with gaming-stream latency.
+<h1 align="center">Luch for OBS</h1>
 
-- **Pairing.** The first time, a sender asks for a six-digit code: the source's properties show it ("Pairing code:
-  123 456. Type it on …"). After that the sender's certificate is pinned and it comes straight in. **Forget paired
-  senders** in the properties takes the pins away. Everything is sealed (TLS for control, AES-128-GCM for the media),
-  as on every Luch receiver.
-- **Several sources are several receivers**: each has its own id, certificate, pins and ports, and its own name.
-- **Picture.** H.264 always; HEVC and AV1 offered when this OBS's FFmpeg decodes them (AV1 with dav1d). Decoded by
-  FFmpeg, on the GPU through VA-API when there is one ("Decode on the GPU" in the properties), and each picture goes to
-  OBS as soon as it is decoded: an unbuffered async source with the sender's timestamps.
-- **Sound.** Opus (or raw PCM) through luch-recv's playout: the jitter buffer as short as the network allows, packets
-  that never came concealed, copies of earlier packets used. 5 ms at a time into OBS's mixer, on the same clock as
-  the picture.
-- **Properties.** The name on the network (empty: "OBS: " and the source's name), the codecs offered, the largest
-  picture asked for, and what the source shows when nothing is shown (transparent, or the last picture).
+<p align="center"><b>Project anything, anywhere.</b></p>
 
-Phase 1 is Linux (OBS 30 and later). [TODO.md](TODO.md) has what comes next: Windows and macOS, HDR, several senders
-at once, photos, media and presentations.
+<p align="center">A Luch receiver inside OBS Studio: any phone or computer mirrors its screen and sound straight into your scene.</p>
 
-## How it is made
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-obs?style=flat-square&label=release&color=FF9F43" alt="Latest release"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-obs/total?style=flat-square&label=downloads" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-obs/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+</p>
 
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-android"><img src="https://img.shields.io/badge/Android-555?style=flat-square&logo=android&logoColor=white" alt="Android"></a>
+  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/Luch-stream/luch-mac"><img src="https://img.shields.io/badge/macOS-555?style=flat-square&logo=apple&logoColor=white" alt="macOS"></a>
+  <a href="https://github.com/Luch-stream/luch-linux"><img src="https://img.shields.io/badge/Linux-555?style=flat-square&logo=linux&logoColor=white" alt="Linux"></a>
+  <a href="https://github.com/Luch-stream/luch-deck"><img src="https://img.shields.io/badge/Steam%20Deck-555?style=flat-square&logo=steamdeck&logoColor=white" alt="Steam Deck"></a>
+  <img src="https://img.shields.io/badge/OBS-FF9F43?style=flat-square&logo=obsstudio&logoColor=white" alt="OBS (you are here)">
+  <a href="https://chromewebstore.google.com/detail/luch-%E2%80%94-send-videos-to-a-t/ekjbcgaelnobmdedabnbedpflgphhdfk"><img src="https://img.shields.io/badge/Browser%20extension-555?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser extension"></a>
+  <a href="https://luch-stream.github.io/"><img src="https://img.shields.io/badge/Docs-555?style=flat-square&logo=readthedocs&logoColor=white" alt="Docs"></a>
+</p>
+
+## Download
+
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/badge/Flatpak-OBS%20from%20Flathub-4A90D9?style=for-the-badge&logo=flatpak&logoColor=white" alt="Flatpak extension"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/badge/.deb-Ubuntu%20%C2%B7%20Debian-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt=".deb package"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/badge/.rpm-Fedora%20%C2%B7%20openSUSE%20%C2%B7%20ALT-51A2DA?style=for-the-badge&logo=fedora&logoColor=white" alt=".rpm package"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/badge/tar.gz-any%20Linux-555?style=for-the-badge&logo=linux&logoColor=white" alt="Tarball"></a>
+</p>
+
+Linux with OBS Studio 30 or newer. One line in a terminal, no root (x86_64; for ARM, take the `aarch64` file):
+
+```sh
+cd "$(mktemp -d)" && curl -fsSL https://github.com/Luch-stream/luch-obs/releases/download/v0.1.0/luch-receiver-0.1.0-linux-x86_64.tar.gz \
+  | tar xz && sh luch-receiver-0.1.0-linux-x86_64/install.sh
 ```
-sender ── TLS control, UDP media ──> core/ (Rust staticlib)            src/ (C, the OBS plugin)
-                                     luch-recv's network side    ──>   FFmpeg decode ──> obs_source_output_video
-                                     (pinned luch-linux commit)  ──>   PCM, 5 ms     ──> obs_source_output_audio
-                                     mDNS announcement (mdns-sd) ──>   state         ──> the properties
-```
 
-- `core/` is luch-linux's `luch-recv` without GStreamer and D-Bus (`default-features = false`): control, pairing,
-  TLS, sealed media, sessions and the sound's playout are the very code the Linux receiver runs, at the commit
-  `core/Cargo.toml` pins. What it adds: the picture and sound handed to C callbacks, the code and state for the
-  properties, the announcement by a responder of its own (Avahi is not reachable from OBS's Flatpak, nor on Windows
-  and macOS). Its C ABI is [`core/include/luch_core.h`](core/include/luch_core.h).
-- `src/` is the plugin in C, as OBS plugins are: the source, its properties, and the FFmpeg decoder.
-- Only OBS's entry points (`obs_module_*`) are exported; the Rust standard library stays inside the module.
+Restart OBS and add a source: **+ → Luch Receiver**. It shows up on your senders as "OBS: *source name*".
+The first time, a sender asks for a code: it is in the source's properties.
+Packages, ARM and the Flatpak: [packaging/INSTALL.md](packaging/INSTALL.md).
 
-## Installing
+## What it can do
 
-Every release (<https://github.com/Luch-stream/luch-obs/releases>) has a Flatpak extension for OBS from Flathub, a
-.deb, an .rpm and a tarball for the user's own plugin directory, for x86_64 and aarch64 (the Flatpak x86_64 only:
-Flathub has no OBS for aarch64); OBS 30 or newer.
-[packaging/INSTALL.md](packaging/INSTALL.md) says how to install each (in English and Russian). The release's module
-carries its own FFmpeg decoders (H.264, HEVC, AV1 with dav1d, VA-API), so it loads in any distribution's OBS.
+**🎬 Made for OBS**
+- A source like any other: picture in the scene, sound in the audio mixer.
+- Several sources are several receivers, each with its own name.
+- Pick the name on the network, the codecs, the largest picture, and what shows when nobody is sending: transparent, or the last picture.
 
-A `v*` tag builds them (`.github/workflows/release.yml`), installs each on fresh Ubuntu, Fedora, Arch and ALT and in
-OBS's Flatpak and mirrors into it there, then publishes the release; `.forgejo/workflows/release.yml` copies it to
-ALS.
+**📤 Send from**
+- Any Luch sender: an Android phone, a Mac, Windows, Linux, the browser extension.
 
-## Building
+**⚡ Fast**
+- Each picture goes to OBS the moment it is decoded. No buffer.
+- Decoded on the GPU through VA-API when there is one.
+- H.264, HEVC and AV1.
+- About 10 ms end to end in our test, a Mac mirroring HEVC at 1662×1080, 57-58 fps.
 
-Needs OBS's development files (`libobs-dev` on Debian and Ubuntu, `obs-studio-devel` elsewhere), FFmpeg's
-(`libavcodec`, `libavutil`), CMake, a C compiler and Rust (stable). libopus is opened at run time (every OBS has it).
+**🔊 Sound**
+- Opus into OBS's mixer, on the same clock as the picture.
+- Lost packets hidden, the buffer as short as the network allows.
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr   # /usr at configure time:
-    cmake --build build                                                                  # Debian's multiarch libdir
-    sudo cmake --install build                                 # or copy luch-receiver.so to ~/.config/obs-studio/plugins/luch-receiver/bin/64bit/
-                                                     # and data/ to ~/.config/obs-studio/plugins/luch-receiver/data/
+**🔐 Private**
+- A six-digit code the first time. Then the sender is remembered and comes straight in.
+- **Forget paired senders** in the properties takes them all away.
+- Everything is sealed: TLS for control, AES-128-GCM for picture and sound.
 
-Flatpak: [flatpak/](flatpak/README.md) has the extension's skeleton (`com.obsproject.Studio.Plugin.LuchReceiver`).
+**🔜 Coming**
+- Windows and macOS, HDR, several senders at once, photos, media and presentations ([TODO.md](TODO.md)).
 
-## Tests
+## Documentation
 
-    cargo test --manifest-path core/Cargo.toml        # the core, end to end through its C ABI
-    cmake -S . -B build -DLUCH_SMOKE=ON && cmake --build build
-    cargo build --manifest-path core/Cargo.toml --example sender
-    xvfb-run -a build/luch-receiver-smoke build/luch-receiver.so data core/target/debug/examples/sender \
-      core/tests/fixtures/testsrc-320x240.h264        # the plugin in a real, headless libobs
+- [Installing each package](packaging/INSTALL.md) (English and Russian)
+- [How it works](docs/how-it-works.md): pairing, picture, sound, the Rust core and the C plugin
+- [Releases, building and tests](docs/building.md)
+- [The Flatpak extension](flatpak/README.md)
+- [The Luch docs portal](https://luch-stream.github.io/): installing, using Luch, building on it
 
-- `core/tests/e2e.rs`: a sender made of luchd's parts (luch-recv's `testing`) pairs with the code the core shows,
-  mirrors a real H.264 stream with Opus sound, comes back paired without a code; the timestamps are OBS's clock at the
-  sender's spacing, nothing is called after stop, a decoder waiting for a key frame has one asked for, and two
-  sources are two receivers.
-- `tests/smoke/smoke.c`: libobs started headless (Xvfb, Mesa), the module loaded, the source put on the output; a
-  sender (`core/examples/sender.rs`) pairs and mirrors; it passes once the source is the stream's size and the mixer
-  has the tone.
-- `core/examples/serve.rs` runs the core alone, for checks with real senders: luchd's own pairing check
-  (`LUCH_TV=127.0.0.1:47802 LUCH_TV_CODE=<code file> cargo test -p luchd -- --ignored real_receiver` in luch-linux)
-  passes against it. This one is by hand: it needs luch-linux checked out.
+## Contributing
 
-CI (`.github/workflows/ci.yml`) runs the core's tests and the smoke test on Ubuntu 24.04 (OBS 30) and keeps the built
-plugin as an artifact.
+Bugs and ideas: [issues](https://github.com/Luch-stream/luch-obs/issues). Thanks to everyone who helped:
 
-The test picture (`core/tests/fixtures/testsrc-320x240.h264`, 60 frames, an IDR every 30, delimiters in) was made with
-
-    ffmpeg -f lavfi -i testsrc=size=320x240:rate=30 -frames:v 60 -pix_fmt yuv420p -c:v libx264 -preset ultrafast \
-      -tune zerolatency -profile:v baseline -g 30 -bf 0 -x264-params aud=1 -bsf:v h264_mp4toannexb -f h264 OUT
+<a href="https://github.com/Luch-stream/luch-obs/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-obs" alt="Contributors"></a>
 
 ## License
 
