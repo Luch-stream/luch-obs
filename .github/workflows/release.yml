@@ -26,6 +26,7 @@ jobs:
           - { arch: x86_64, runner: ubuntu-24.04 }
           - { arch: aarch64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       STATIC: ${{ github.workspace }}/static
       PKG_CONFIG_PATH: ${{ github.workspace }}/static/lib/pkgconfig
@@ -88,8 +89,9 @@ jobs:
           objdump -T build/luch-receiver.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1
 
       - name: Smoke test (libobs, headless)
+        timeout-minutes: 5
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-receiver-smoke build/luch-receiver.so data \
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout -k 10 120 build/luch-receiver-smoke build/luch-receiver.so data \
             core/target/release/examples/sender core/tests/fixtures/testsrc-320x240.h264
 
       - name: Packages
@@ -114,6 +116,7 @@ jobs:
   install:
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -131,11 +134,13 @@ jobs:
         with: { name: packages-x86_64, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: test-kit-x86_64, path: dist }
+      # Bounded three times over: the script's own timeouts, timeout in the container, and the step's.
       - name: ${{ matrix.kind }} on ${{ matrix.image }}
+        timeout-minutes: 20
         run: |
           chmod +x dist/luch-receiver-smoke dist/sender
-          docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh /src/packaging/test-install.sh \
-            ${{ matrix.kind }} /src/dist
+          docker run --rm --init -v "$PWD:/src:ro" "${{ matrix.image }}" \
+            timeout -k 30 900 sh /src/packaging/test-install.sh ${{ matrix.kind }} /src/dist
 
   # x86_64 only: Flathub has no OBS for aarch64.
   flatpak:
@@ -146,6 +151,7 @@ jobs:
           - { arch: x86_64, runner: ubuntu-24.04 }
     needs: build
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -174,6 +180,7 @@ jobs:
       # The bundle installed as a person would, next to OBS from Flathub; the smoke test then runs inside OBS's
       # sandbox and finds the module where OBS's Flatpak looks for its extensions' modules.
       - name: Install it and run it in OBS's Flatpak
+        timeout-minutes: 15
         run: |
           flatpak install --user -y flathub com.obsproject.Studio
           flatpak install --user -y dist/*.flatpak
@@ -181,7 +188,7 @@ jobs:
           Xvfb :99 -screen 0 1280x720x24 &
           sleep 2
           # --socket=x11 shares the display of flatpak's own environment.
-          DISPLAY=:99 timeout 180 flatpak run --user --env=LD_LIBRARY_PATH=/app/lib --socket=x11 --nosocket=wayland \
+          DISPLAY=:99 timeout -k 10 180 flatpak run --user --env=LD_LIBRARY_PATH=/app/lib --socket=x11 --nosocket=wayland \
             --filesystem="$PWD" --command="$PWD/kit/luch-receiver-smoke" com.obsproject.Studio --search \
             /app/plugins/lib/obs-plugins '/app/plugins/share/obs/obs-plugins/%module%' \
             "$PWD/kit/sender" "$PWD/kit/testsrc-320x240.h264"
@@ -195,6 +202,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, install, flatpak]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

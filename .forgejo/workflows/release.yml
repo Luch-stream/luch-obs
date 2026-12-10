@@ -10,6 +10,7 @@ on:
 jobs:
   mirror:
     runs-on: als-huge
+    timeout-minutes: 150
     container:
       image: alpine:3.20
     steps:

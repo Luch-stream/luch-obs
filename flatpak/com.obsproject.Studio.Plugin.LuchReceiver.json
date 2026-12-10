@@ -24,6 +24,7 @@
       "buildsystem": "cmake-ninja",
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_INSTALL_LIBDIR=lib",
         "-DLUCH_CARGO_FLAGS=--offline;--locked"
       ],
       "sources": [

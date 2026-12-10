@@ -62,14 +62,22 @@ sleep 2
 
 # OBS itself, as a person starts it: its own log says whether it found and loaded the plugin.
 logs="$HOME/.config/obs-studio/logs"
+# Bounded: a dialog, or an OBS that does not quit on SIGTERM, must not hold the test (on Fedora it hung for hours).
+# Plain kill and the shell's own wait only: minimal images have no pkill.
 obs --disable-shutdown-check >/tmp/obs.out 2>&1 &
 obs=$!
 for _ in $(seq 1 60); do
 	grep -qs "\[luch-obs\] loaded" "$logs"/* && break
 	sleep 1
 done
-kill $obs 2>/dev/null || true
+kill -TERM $obs 2>/dev/null || true
+for _ in $(seq 1 10); do
+	[ -d /proc/$obs ] && ! grep -qs '^State:.*Z' /proc/$obs/status || break
+	sleep 1
+done
+kill -KILL $obs 2>/dev/null || true
 wait $obs 2>/dev/null || true
+echo "OBS stopped"
 if ! grep -hs "luch" "$logs"/*; then
 	echo "OBS did not load the plugin; its output and log:" >&2
 	tail -30 /tmp/obs.out >&2
@@ -79,4 +87,4 @@ fi
 grep -qs "\[luch-obs\] loaded" "$logs"/* || { echo "OBS did not load the plugin" >&2; exit 1; }
 
 # Then a sender pairs with it and mirrors into it, in OBS's libobs.
-timeout 120 "$dist/luch-receiver-smoke" --search "$bin" "$data" "$dist/sender" "$dist/testsrc-320x240.h264"
+timeout -k 10 120 "$dist/luch-receiver-smoke" --search "$bin" "$data" "$dist/sender" "$dist/testsrc-320x240.h264"
