@@ -348,17 +348,19 @@ async fn a_decoder_without_a_key_frame_has_one_asked_for() {
         while let Some(w) = due.checked_duration_since(Instant::now()) {
             match tokio::time::timeout(w, c.recv()).await {
                 Ok(Some(v)) if v["t"] == "keyframe" => asked += 1,
-                Ok(Some(v)) if v["t"] == "error" || v["t"] == "stopped" => ended = true,
-                Ok(None) => {
-                    ended = true;
-                    break;
-                }
+                // The receiver ends a session it cannot show with `stop` (by: receiver, decoder_failed).
+                Ok(Some(v)) if v["t"] == "stop" || v["t"] == "error" => ended = true,
                 _ => {}
             }
         }
     }
     assert!(!ended, "skipped units end no session");
-    assert!(asked >= 4, "asked {asked} times in two seconds");
+    assert_eq!(rec.lock().unwrap().closed, 0, "the picture still open");
+    // Every 300 ms: about 6 in two seconds, not one a unit.
+    assert!(
+        (4..=9).contains(&asked),
+        "asked {asked} times in two seconds"
+    );
     // SAFETY: a live core, stopped once.
     unsafe { luch_core_stop(s.core) };
     let _ = std::fs::remove_dir_all(&s.dir);

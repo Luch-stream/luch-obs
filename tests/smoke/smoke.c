@@ -39,9 +39,25 @@ static void on_audio(void *param, obs_source_t *source, const struct audio_data 
 	}
 }
 
+/* The test's own directory (config, code file), removed however it ends. */
+static char tmp[] = "/tmp/luch-smoke-XXXXXX";
+static bool made_tmp;
+
+static void remove_tmp(void)
+{
+	if (!made_tmp)
+		return;
+	char rm[96];
+	snprintf(rm, sizeof(rm), "rm -rf '%s'", tmp);
+	if (system(rm) != 0)
+		fprintf(stderr, "SMOKE: %s left behind\n", tmp);
+	made_tmp = false;
+}
+
 static int fail(const char *why)
 {
 	fprintf(stderr, "SMOKE FAIL: %s\n", why);
+	remove_tmp();
 	return 1;
 }
 
@@ -58,9 +74,9 @@ int main(int argc, char **argv)
 	obs_set_nix_platform_display(dpy);
 	/* The module's config (each receiver's id, certificate and pins) and the code file, in a directory of the
 	 * test's own, removed at the end. */
-	char tmp[] = "/tmp/luch-smoke-XXXXXX";
 	if (!mkdtemp(tmp))
 		return fail("mkdtemp");
+	made_tmp = true;
 	char config[64], code_file[64];
 	snprintf(config, sizeof(config), "%s/config", tmp);
 	snprintf(code_file, sizeof(code_file), "%s/code", tmp);
@@ -162,10 +178,7 @@ int main(int argc, char **argv)
 	obs_source_release(src);
 	obs_shutdown();
 	XCloseDisplay(dpy);
-	char rm[96];
-	snprintf(rm, sizeof(rm), "rm -rf '%s'", tmp);
-	if (system(rm) != 0)
-		fprintf(stderr, "SMOKE: %s left behind\n", tmp);
+	remove_tmp();
 
 	if (!wrote)
 		return fail("no pairing code shown");

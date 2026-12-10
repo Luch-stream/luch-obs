@@ -7,6 +7,7 @@
 #include <util/dstr.h>
 #include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 #include "decode.h"
 #include "luch_core.h"
@@ -25,6 +26,8 @@
 #define S_ANNOUNCE "announce"
 
 #define T(s) obs_module_text(s)
+
+_Static_assert(LUCH_DECODER_WANTS_KEY == LUCH_WANTS_KEYFRAME, "the decoder's answer is passed to the core as it is");
 
 /* What a receiver runs with: a change starts it again. */
 struct luch_running {
@@ -63,6 +66,7 @@ struct luch_source {
 	uint64_t want_at;         /* when to act on it */
 	bool quit;
 	bool updated; /* the first settings came */
+	bool worker_started;
 
 	/* The worker's alone, and luch_destroy's once the worker is gone. */
 	luch_core *core;
@@ -88,7 +92,11 @@ static int ev_video_open(void *ctx, uint32_t picture, const char *codec, uint32_
 	s->dec = luch_decoder_open(codec, s->hw, decoder, len);
 	s->picture = picture;
 	bool ok = s->dec != NULL;
+	bool keep = s->keep_last;
 	pthread_mutex_unlock(&s->mutex);
+	/* No picture follows, nor a close for it: the one before goes now. */
+	if (!ok && !keep)
+		obs_source_output_video(s->source, NULL);
 	blog(ok ? LOG_INFO : LOG_WARNING, "[luch-obs] %s: %s %ux%u %s", obs_source_get_name(s->source), codec, w, h,
 	     ok ? "opened" : "has no decoder here");
 	return ok ? 0 : -1;
@@ -144,6 +152,13 @@ static void refresh_properties(void *param)
 	obs_weak_source_release(weak);
 }
 
+/* The properties window is the UI's: refreshed there, by a reference of the task's own. */
+static void refresh_later(struct luch_source *s)
+{
+	obs_weak_source_addref(s->weak);
+	obs_queue_task(OBS_TASK_UI, refresh_properties, s->weak, false);
+}
+
 static void ev_state(void *ctx, enum luch_state state, const char *sender, const char *code)
 {
 	struct luch_source *s = ctx;
@@ -155,9 +170,7 @@ static void ev_state(void *ctx, enum luch_state state, const char *sender, const
 	if (state == LUCH_STATE_CODE)
 		blog(LOG_INFO, "[luch-obs] %s: %s wants to pair; the code is in the source's properties",
 		     obs_source_get_name(s->source), sender);
-	/* The properties window is the UI's: refreshed there, by a reference of the task's own. */
-	obs_weak_source_addref(s->weak);
-	obs_queue_task(OBS_TASK_UI, refresh_properties, s->weak, false);
+	refresh_later(s);
 }
 
 static void ev_log(void *ctx, enum luch_log_level level, const char *msg)
@@ -214,8 +227,11 @@ static void stop_core(struct luch_source *s, bool clear)
 	s->tls_port = 0;
 	bool keep = s->keep_last;
 	pthread_mutex_unlock(&s->mutex);
-	if (clear && !keep)
-		obs_source_output_video(s->source, NULL);
+	if (clear) {
+		if (!keep)
+			obs_source_output_video(s->source, NULL);
+		refresh_later(s);
+	}
 }
 
 static void max_of(const char *v, uint32_t *w, uint32_t *h)
@@ -274,6 +290,7 @@ static void start_core(struct luch_source *s)
 	s->tls_port = s->core ? luch_core_tls_port(s->core) : 0;
 	snprintf(s->name, sizeof(s->name), "%s", s->run.name.array ? s->run.name.array : "");
 	pthread_mutex_unlock(&s->mutex);
+	refresh_later(s);
 }
 
 static void *worker_main(void *data)
@@ -291,7 +308,7 @@ static void *worker_main(void *data)
 		uint64_t now = os_gettime_ns();
 		if (!s->want_forget && now < s->want_at) {
 			struct timespec until;
-			clock_gettime(CLOCK_REALTIME, &until);
+			clock_gettime(CLOCK_MONOTONIC, &until);
 			uint64_t ns = (uint64_t)until.tv_nsec + (s->want_at - now);
 			until.tv_sec += (time_t)(ns / 1000000000ULL);
 			until.tv_nsec = (long)(ns % 1000000000ULL);
@@ -358,7 +375,12 @@ static void *luch_create(obs_data_t *settings, obs_source_t *source)
 	s->weak = obs_source_get_weak_source(source);
 	pthread_mutex_init(&s->mutex, NULL);
 	pthread_mutex_init(&s->want_mutex, NULL);
-	pthread_cond_init(&s->want_cond, NULL);
+	/* Waited on with deadlines on the monotonic clock: a change of the wall clock moves no restart. */
+	pthread_condattr_t attr;
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&s->want_cond, &attr);
+	pthread_condattr_destroy(&attr);
 	/* Each source is a receiver of its own, known to senders by an id kept with the source. */
 	struct dstr rel = {0};
 	dstr_printf(&rel, "receivers/%s", obs_source_get_uuid(source));
@@ -367,7 +389,9 @@ static void *luch_create(obs_data_t *settings, obs_source_t *source)
 	os_mkdirs(s->dir);
 	obs_source_set_async_unbuffered(source, true);
 	luch_update(s, settings);
-	pthread_create(&s->worker, NULL, worker_main, s);
+	s->worker_started = pthread_create(&s->worker, NULL, worker_main, s) == 0;
+	if (!s->worker_started)
+		blog(LOG_ERROR, "[luch-obs] %s: no thread for the receiver", obs_source_get_name(source));
 	return s;
 }
 
@@ -378,7 +402,8 @@ static void luch_destroy(void *data)
 	s->quit = true;
 	pthread_cond_signal(&s->want_cond);
 	pthread_mutex_unlock(&s->want_mutex);
-	pthread_join(s->worker, NULL);
+	if (s->worker_started)
+		pthread_join(s->worker, NULL);
 	stop_core(s, false);
 	pthread_cond_destroy(&s->want_cond);
 	pthread_mutex_destroy(&s->want_mutex);
