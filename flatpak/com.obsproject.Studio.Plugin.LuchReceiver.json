@@ -1,25 +1,26 @@
 {
-  "id": "com.obsproject.Studio.Plugin.Luch",
+  "id": "com.obsproject.Studio.Plugin.LuchReceiver",
+  "branch": "stable",
   "runtime": "com.obsproject.Studio",
   "runtime-version": "stable",
   "sdk": "org.freedesktop.Sdk//26.08",
-  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable//26.08"],
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
   "build-extension": true,
   "separate-locales": false,
   "appstream-compose": false,
   "build-options": {
-    "prefix": "/app/plugins/Luch",
+    "prefix": "/app/plugins/LuchReceiver",
     "prepend-path": "/usr/lib/sdk/rust-stable/bin",
     "prepend-pkg-config-path": "/app/lib/pkgconfig",
     "env": {
-      "CARGO_HOME": "/run/build/luch-obs/cargo",
+      "CARGO_HOME": "/run/build/luch-receiver/cargo",
       "CARGO_NET_OFFLINE": "true",
       "CMAKE_PREFIX_PATH": "/app"
     }
   },
   "modules": [
     {
-      "name": "luch-obs",
+      "name": "luch-receiver",
       "buildsystem": "cmake-ninja",
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
@@ -33,7 +34,7 @@
         "cargo-sources.json"
       ],
       "post-install": [
-        "install -Dm644 flatpak/com.obsproject.Studio.Plugin.Luch.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo"
+        "install -Dm644 flatpak/com.obsproject.Studio.Plugin.LuchReceiver.metainfo.xml -t ${FLATPAK_DEST}/share/metainfo"
       ]
     }
   ]

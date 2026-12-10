@@ -53,5 +53,5 @@ the now-playing text as a property or a separate text source.
 ## Needs the project's owner
 
 - The ALS mirror `altlinux.space/Luch/luch-obs` (created by the owner; then this repository is pushed there too).
-- A listing on the OBS forums (Resources → Plugins), and Flathub (`com.obsproject.Studio.Plugin.Luch`): submissions
+- A listing on the OBS forums (Resources → Plugins), and Flathub (`com.obsproject.Studio.Plugin.LuchReceiver`): submissions
   in the owner's name.

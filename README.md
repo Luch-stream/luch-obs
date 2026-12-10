@@ -39,6 +39,17 @@ sender ── TLS control, UDP media ──> core/ (Rust staticlib)            s
 - `src/` is the plugin in C, as OBS plugins are: the source, its properties, and the FFmpeg decoder.
 - Only OBS's entry points (`obs_module_*`) are exported; the Rust standard library stays inside the module.
 
+## Installing
+
+Every release (<https://github.com/Luch-stream/luch-obs/releases>) has a Flatpak extension for OBS from Flathub, a
+.deb, an .rpm and a tarball for the user's own plugin directory, for x86_64 and aarch64; OBS 30 or newer.
+[packaging/INSTALL.md](packaging/INSTALL.md) says how to install each (in English and Russian). The release's module
+carries its own FFmpeg decoders (H.264, HEVC, AV1 with dav1d, VA-API), so it loads in any distribution's OBS.
+
+A `v*` tag builds them (`.github/workflows/release.yml`), installs each on fresh Ubuntu, Fedora, Arch and ALT and in
+OBS's Flatpak and mirrors into it there, then publishes the release; `.forgejo/workflows/release.yml` copies it to
+ALS.
+
 ## Building
 
 Needs OBS's development files (`libobs-dev` on Debian and Ubuntu, `obs-studio-devel` elsewhere), FFmpeg's
@@ -46,17 +57,17 @@ Needs OBS's development files (`libobs-dev` on Debian and Ubuntu, `obs-studio-de
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
     cmake --build build
-    sudo cmake --install build --prefix /usr          # or copy luch-obs.so to ~/.config/obs-studio/plugins/luch-obs/bin/64bit/
-                                                     # and data/ to ~/.config/obs-studio/plugins/luch-obs/data/
+    sudo cmake --install build --prefix /usr          # or copy luch-receiver.so to ~/.config/obs-studio/plugins/luch-receiver/bin/64bit/
+                                                     # and data/ to ~/.config/obs-studio/plugins/luch-receiver/data/
 
-Flatpak: [flatpak/](flatpak/README.md) has the extension's skeleton (`com.obsproject.Studio.Plugin.Luch`).
+Flatpak: [flatpak/](flatpak/README.md) has the extension's skeleton (`com.obsproject.Studio.Plugin.LuchReceiver`).
 
 ## Tests
 
     cargo test --manifest-path core/Cargo.toml        # the core, end to end through its C ABI
     cmake -S . -B build -DLUCH_SMOKE=ON && cmake --build build
     cargo build --manifest-path core/Cargo.toml --example sender
-    xvfb-run -a build/luch-obs-smoke build/luch-obs.so data core/target/debug/examples/sender \
+    xvfb-run -a build/luch-receiver-smoke build/luch-receiver.so data core/target/debug/examples/sender \
       core/tests/fixtures/testsrc-320x240.h264        # the plugin in a real, headless libobs
 
 - `core/tests/e2e.rs`: a sender made of luchd's parts (luch-recv's `testing`) pairs with the code the core shows,

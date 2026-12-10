@@ -6,7 +6,7 @@
 #include "luch_core.h"
 
 OBS_DECLARE_MODULE()
-OBS_MODULE_USE_DEFAULT_LOCALE("luch-obs", "en-US")
+OBS_MODULE_USE_DEFAULT_LOCALE("luch-receiver", "en-US")
 
 extern struct obs_source_info luch_source_info;
 

@@ -1,0 +1,215 @@
+name: Release
+
+# A v* tag builds every package, checks each one installs and works on fresh distributions, and publishes them as
+# the tag's GitHub release (the ALS mirror's release is made from it by .forgejo/workflows/release.yml). Run by hand
+# (workflow_dispatch), it builds and checks without publishing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # FFmpeg and dav1d go into the module statically, cut down to the decoders it uses: each distribution ships another
+  # libavcodec (Ubuntu 24.04 .60, Fedora and ALT .61/.62, Arch .62), so one module loads in all of their OBS.
+  FFMPEG: "7.1.2"
+  DAV1D: "1.5.1"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      STATIC: ${{ github.workspace }}/static
+      PKG_CONFIG_PATH: ${{ github.workspace }}/static/lib/pkgconfig
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          v=$(sed -n 's/^project(luch-obs VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME but CMakeLists.txt says $v" >&2; exit 1
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      # OBS 30 (Ubuntu 24.04's) is the oldest OBS the module is built for: it loads in that and every later one.
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config meson nasm \
+            libobs-dev libva-dev libx11-dev rpm xvfb libgl1-mesa-dri libegl1
+
+      - uses: actions/cache@v4
+        id: static
+        with:
+          path: static
+          key: static-${{ matrix.arch }}-ffmpeg-${{ env.FFMPEG }}-dav1d-${{ env.DAV1D }}-1
+
+      - name: dav1d and FFmpeg, static and minimal
+        if: steps.static.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://code.videolan.org/videolan/dav1d/-/archive/$DAV1D/dav1d-$DAV1D.tar.gz" | tar xz
+          meson setup dav1d-build "dav1d-$DAV1D" --prefix="$STATIC" --libdir=lib --default-library=static \
+            --buildtype=release -Denable_tools=false -Denable_tests=false
+          ninja -C dav1d-build install
+          curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz" | tar xJ
+          cd "ffmpeg-$FFMPEG"
+          ./configure --prefix="$STATIC" --enable-static --disable-shared --enable-pic --pkg-config-flags=--static \
+            --disable-doc --disable-programs --disable-network --disable-everything --disable-autodetect \
+            --enable-vaapi --enable-libdav1d \
+            --enable-decoder=h264,hevc,av1,libdav1d --enable-hwaccel=h264_vaapi,hevc_vaapi,av1_vaapi \
+            --enable-parser=h264,hevc,av1
+          make -j"$(nproc)" install
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUCH_FFMPEG_STATIC=ON -DLUCH_SMOKE=ON
+          cmake --build build
+          cargo build --release --locked --manifest-path core/Cargo.toml --example sender
+          strip --strip-unneeded build/luch-receiver.so
+
+      - name: The module links no FFmpeg of the system, and shows only OBS's entry points
+        run: |
+          objdump -p build/luch-receiver.so | grep NEEDED
+          if objdump -p build/luch-receiver.so | grep -E 'NEEDED +lib(avcodec|avutil|dav1d|swscale)'; then exit 1; fi
+          nm -D --defined-only build/luch-receiver.so | awk '$2 == "T" {print $3}' > exported.txt
+          if grep -v '^obs_module_' exported.txt; then echo "exports more than obs_module_*" >&2; exit 1; fi
+          # glibc: no newer than Ubuntu 24.04's 2.39.
+          objdump -T build/luch-receiver.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1
+
+      - name: Smoke test (libobs, headless)
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-receiver-smoke build/luch-receiver.so data \
+            core/target/release/examples/sender core/tests/fixtures/testsrc-320x240.h264
+
+      - name: Packages
+        run: |
+          sh packaging/make-packages.sh build/luch-receiver.so "$VERSION" "${{ matrix.arch }}" dist
+          mkdir test-kit
+          cp build/luch-receiver-smoke core/target/release/examples/sender \
+            core/tests/fixtures/testsrc-320x240.h264 test-kit/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-kit-${{ matrix.arch }}
+          path: test-kit/*
+
+  # Each package installed as a person would on a fresh distribution with OBS from its own repositories, then found
+  # where OBS looks for modules and run there.
+  install:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:24.04", kind: deb }
+          - { image: "ubuntu:24.04", kind: tarball }
+          - { image: "fedora:43", kind: rpm }
+          - { image: "fedora:43", kind: tarball }
+          - { image: "archlinux:latest", kind: tarball }
+          - { image: "alt:sisyphus", kind: rpm }
+          - { image: "alt:sisyphus", kind: tarball }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages-x86_64, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: test-kit-x86_64, path: dist }
+      - name: ${{ matrix.kind }} on ${{ matrix.image }}
+        run: |
+          chmod +x dist/luch-receiver-smoke dist/sender
+          docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh /src/packaging/test-install.sh \
+            ${{ matrix.kind }} /src/dist
+
+  flatpak:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^project(luch-obs VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_ENV"
+
+      - name: flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder xvfb
+          # Ubuntu 24.04 keeps unprivileged user namespaces from bubblewrap, which flatpak-builder runs in.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Build the extension
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean --disable-rofiles-fuse \
+            flatpak-build flatpak/com.obsproject.Studio.Plugin.LuchReceiver.json
+          name=luch-receiver-$VERSION-flatpak-${{ matrix.arch }}.flatpak
+          flatpak build-bundle --runtime repo "$name" com.obsproject.Studio.Plugin.LuchReceiver stable
+          mkdir dist && mv "$name" dist/
+
+      - uses: actions/download-artifact@v4
+        with: { name: "test-kit-${{ matrix.arch }}", path: kit }
+
+      # The bundle installed as a person would, next to OBS from Flathub; the smoke test then runs inside OBS's
+      # sandbox and finds the module where OBS's Flatpak looks for its extensions' modules.
+      - name: Install it and run it in OBS's Flatpak
+        run: |
+          flatpak install --user -y flathub com.obsproject.Studio
+          flatpak install --user -y dist/*.flatpak
+          chmod +x kit/luch-receiver-smoke kit/sender
+          Xvfb :99 -screen 0 1280x720x24 &
+          sleep 2
+          timeout 180 flatpak run --user --env=DISPLAY=:99 --socket=x11 --nosocket=wayland \
+            --filesystem="$PWD" --command="$PWD/kit/luch-receiver-smoke" com.obsproject.Studio --search \
+            /app/plugins/lib/obs-plugins '/app/plugins/share/obs/obs-plugins/%module%' \
+            "$PWD/kit/sender" "$PWD/kit/testsrc-320x240.h264"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, install, flatpak]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "packages-*", path: dist, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "flatpak-*", path: dist, merge-multiple: true }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          ls -l
+          v=${GITHUB_REF_NAME#v}
+          sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g" ../packaging/INSTALL.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "Luch Receiver for OBS $GITHUB_REF_NAME" \
+            --notes-file notes.md 2>/dev/null || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          rm notes.md
+          gh release upload "$GITHUB_REF_NAME" * --clobber

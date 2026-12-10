@@ -3,7 +3,14 @@
  * code the source shows and mirrors H.264 with Opus sound. Passes once the source is the stream's size and OBS's
  * mixer got the tone.
  *
- *     luch-obs-smoke MODULE.so DATA_DIR SENDER FIXTURE.h264
+ *     luch-receiver-smoke MODULE.so DATA_DIR SENDER FIXTURE.h264
+ *
+ * MODULE.so can also be found as OBS finds it, to check where a package put it:
+ *
+ *     luch-receiver-smoke --search BIN_PATH DATA_PATH SENDER FIXTURE.h264
+ *
+ * BIN_PATH and DATA_PATH are a module path as obs_add_module_path() takes them ("~/.config/obs-studio/plugins/
+ * %module%/bin/64bit", ".../%module%/data"), or "-" for libobs's own (where distribution packages install).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <obs.h>
@@ -61,10 +68,29 @@ static int fail(const char *why)
 	return 1;
 }
 
+struct found {
+	char *bin, *data;
+};
+
+static void find_luch(void *param, const struct obs_module_info2 *info)
+{
+	struct found *f = param;
+	if (!f->bin && strcmp(info->name, "luch-receiver") == 0) {
+		f->bin = bstrdup(info->bin_path);
+		f->data = bstrdup(info->data_path);
+	}
+}
+
 int main(int argc, char **argv)
 {
+	bool search = argc == 6 && strcmp(argv[1], "--search") == 0;
+	if (search) {
+		argv++;
+		argc--;
+	}
 	if (argc != 5) {
-		fprintf(stderr, "usage: luch-obs-smoke MODULE.so DATA_DIR SENDER FIXTURE.h264\n");
+		fprintf(stderr, "usage: luch-receiver-smoke [--search] MODULE.so|BIN_PATH DATA_DIR|DATA_PATH SENDER "
+				"FIXTURE.h264\n");
 		return 2;
 	}
 	Display *dpy = XOpenDisplay(NULL);
@@ -103,11 +129,30 @@ int main(int argc, char **argv)
 	if (!obs_reset_audio(&ai))
 		return fail("no audio");
 
-	obs_module_t *mod = NULL;
-	if (obs_open_module(&mod, argv[1], argv[2]) != MODULE_SUCCESS)
-		return fail("the module does not open");
-	if (!obs_init_module(mod))
-		return fail("the module does not load");
+	if (search) {
+		if (strcmp(argv[1], "-") != 0)
+			obs_add_module_path(argv[1], argv[2]);
+		/* Only this module is loaded: the others found there want OBS's window. */
+		struct found found = {0};
+		obs_find_modules2(find_luch, &found);
+		if (!found.bin)
+			return fail("OBS did not find luch-receiver where it looks for modules");
+		printf("SMOKE found %s (data %s)\n", found.bin, found.data);
+		obs_module_t *mod = NULL;
+		int r = obs_open_module(&mod, found.bin, found.data);
+		bfree(found.bin);
+		bfree(found.data);
+		if (r != MODULE_SUCCESS)
+			return fail("the module found does not open");
+		if (!obs_init_module(mod))
+			return fail("the module found does not load");
+	} else {
+		obs_module_t *mod = NULL;
+		if (obs_open_module(&mod, argv[1], argv[2]) != MODULE_SUCCESS)
+			return fail("the module does not open");
+		if (!obs_init_module(mod))
+			return fail("the module does not load");
+	}
 
 	obs_data_t *settings = obs_data_create();
 	obs_data_set_string(settings, "network_name", "OBS: Smoke");

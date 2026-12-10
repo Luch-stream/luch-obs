@@ -51,17 +51,14 @@ jobs:
           cargo build --locked --manifest-path core/Cargo.toml --example sender
       - name: Only OBS's entry points are exported
         run: |
-          nm -D --defined-only build/luch-obs.so | awk '$2 == "T" {print $3}' | tee exported.txt
+          nm -D --defined-only build/luch-receiver.so | awk '$2 == "T" {print $3}' | tee exported.txt
           ! grep -v '^obs_module_' exported.txt
       - name: Smoke test in libobs
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-obs-smoke build/luch-obs.so data \
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-receiver-smoke build/luch-receiver.so data \
             core/target/debug/examples/sender core/tests/fixtures/testsrc-320x240.h264
-      - name: Package
+      - name: Found where OBS looks, once installed (the system's paths and the user's)
         run: |
-          DESTDIR=$PWD/pkg cmake --install build --prefix /usr
-          tar -C pkg -czf luch-obs-linux-x86_64.tar.gz .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: luch-obs-linux-x86_64
-          path: luch-obs-linux-x86_64.tar.gz
+          sudo cmake --install build --prefix /usr
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout 120 build/luch-receiver-smoke --search - - \
+            core/target/debug/examples/sender core/tests/fixtures/testsrc-320x240.h264

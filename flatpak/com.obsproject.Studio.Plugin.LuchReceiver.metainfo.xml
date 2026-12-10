@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="addon">
-  <id>com.obsproject.Studio.Plugin.Luch</id>
+  <id>com.obsproject.Studio.Plugin.LuchReceiver</id>
   <extends>com.obsproject.Studio</extends>
   <name>Luch Receiver</name>
   <summary>Mirror a phone's or a computer's screen and sound into OBS over the home network</summary>

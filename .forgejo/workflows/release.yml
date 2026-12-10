@@ -1,0 +1,52 @@
+name: Release
+
+# The ALS mirror's release of a v* tag: the packages GitHub's release workflow built and checked
+# (.github/workflows/release.yml), fetched from that release once it has them all, published here with the same
+# notes.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  mirror:
+    runs-on: als-huge
+    container:
+      image: alpine:3.20
+    steps:
+      - name: Tools
+        run: apk add --no-cache curl jq coreutils
+      - name: Wait for GitHub's release
+        run: |
+          tag=${GITHUB_REF_NAME}
+          api=https://api.github.com/repos/Luch-stream/luch-obs/releases/tags/$tag
+          # 9 files: tarball, .deb, .rpm and .flatpak for x86_64 and aarch64, and SHA256SUMS.
+          for i in $(seq 1 120); do
+            if curl -fsSL "$api" -o gh.json && [ "$(jq '.assets | length' gh.json)" -ge 9 ]; then
+              echo "GitHub's release is complete"; exit 0
+            fi
+            echo "waiting for GitHub's release ($i)"; sleep 60
+          done
+          echo "GitHub's release of $tag did not come in 2 hours" >&2; exit 1
+      - name: Publish here
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=${GITHUB_REF_NAME}
+          api=${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}
+          curl -fsSL "https://api.github.com/repos/Luch-stream/luch-obs/releases/tags/$tag" -o gh.json
+          mkdir files
+          jq -r '.assets[] | .name + " " + .browser_download_url' gh.json | while read -r name url; do
+            curl -fsSL "$url" -o "files/$name"
+          done
+          (cd files && sha256sum -c SHA256SUMS)
+          body=$(jq '{tag_name: .tag_name, name: .name, body: .body}' gh.json)
+          id=$(curl -fsS -H "Authorization: token $TOKEN" "$api/releases/tags/$tag" | jq -r .id || true)
+          if [ -z "$id" ] || [ "$id" = null ]; then
+            id=$(curl -fsS -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+              -d "$body" "$api/releases" | jq -r .id)
+          fi
+          for f in files/*; do
+            curl -fsS -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" \
+              "$api/releases/$id/assets?name=$(basename "$f")" >/dev/null
+            echo "attached $(basename "$f")"
+          done
