@@ -5,11 +5,15 @@ Needs OBS Studio 30 or newer on Linux (x86_64 or aarch64). After installing, res
 listed as "OBS: <source name>". The first time, the sender asks for a code: it is in the source's properties (and in
 OBS's log).
 
+The commands below name the x86_64 files; on ARM (aarch64) take the files with `aarch64` (`arm64` for the .deb)
+in their names. `SHA256SUMS` lists every file's checksum: `sha256sum -c --ignore-missing SHA256SUMS`.
+
 ## OBS from Flathub (Flatpak)
 
     flatpak install --user luch-receiver-VERSION-flatpak-x86_64.flatpak
 
-(x86_64 only: Flathub has no OBS for ARM). It is an extension of `com.obsproject.Studio`; remove it with
+It needs OBS from Flathub (`flatpak install flathub com.obsproject.Studio`); x86_64 only, as Flathub has no OBS
+for ARM. It is an extension of `com.obsproject.Studio`; remove it with
 `flatpak uninstall --user com.obsproject.Studio.Plugin.LuchReceiver`.
 
 ## Ubuntu, Debian, Linux Mint
@@ -39,11 +43,15 @@ when that OBS is installed). `sh install.sh --uninstall` removes it.
 браузера): он виден как «OBS: <имя источника>». В первый раз отправитель попросит код: он в свойствах источника
 (и в журнале OBS).
 
+В командах ниже названия файлов для x86_64; на ARM (aarch64) берите файлы с `aarch64` в названии (`arm64` у .deb).
+Контрольные суммы всех файлов в `SHA256SUMS`: `sha256sum -c --ignore-missing SHA256SUMS`.
+
 ## OBS из Flathub (Flatpak)
 
     flatpak install --user luch-receiver-ВЕРСИЯ-flatpak-x86_64.flatpak
 
-(только x86_64: во Flathub нет OBS для ARM). Это расширение `com.obsproject.Studio`; удаление:
+Нужен OBS из Flathub (`flatpak install flathub com.obsproject.Studio`); только x86_64: во Flathub нет OBS для
+ARM. Это расширение `com.obsproject.Studio`; удаление:
 `flatpak uninstall --user com.obsproject.Studio.Plugin.LuchReceiver`.
 
 ## Ubuntu, Debian, Linux Mint
