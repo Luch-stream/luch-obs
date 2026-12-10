@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/Luch-stream/luch-obs/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-obs?style=flat-square&label=release&color=FF9F43" alt="Latest release"></a>
   <a href="https://github.com/Luch-stream/luch-obs/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-obs/total?style=flat-square&label=downloads" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/Luch-stream/luch-obs/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
   <a href="https://github.com/Luch-stream/luch-obs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-obs/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
 </p>
 
@@ -54,13 +54,13 @@ Packages, ARM and the Flatpak: [packaging/INSTALL.md](packaging/INSTALL.md).
 - Pick the name on the network, the codecs, the largest picture, and what shows when nobody is sending: transparent, or the last picture.
 
 **📤 Send from**
-- Any Luch sender: an Android phone, a Mac, Windows, Linux, the browser extension.
+- Any Luch sender: an Android phone, a Mac, Windows, Linux, the browser extension. Tried so far with a Mac.
 
 **⚡ Fast**
 - Each picture goes to OBS the moment it is decoded. No buffer.
 - Decoded on the GPU through VA-API when there is one.
 - H.264, HEVC and AV1.
-- About 10 ms end to end in our test, a Mac mirroring HEVC at 1662×1080, 57-58 fps.
+- Decoded in 6-7 ms, about 10 ms end to end by the sender's estimate (a Mac mirroring HEVC at 1662×1080, 57-58 fps).
 
 **🔊 Sound**
 - Opus into OBS's mixer, on the same clock as the picture.
