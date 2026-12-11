@@ -89,7 +89,7 @@ uint32_t luch_core_forget_all(const char *dir);
 char *luch_core_paired(const char *dir);
 void luch_core_free_string(char *s);
 
-/* "luch-obs-core 0.1.0" */
+/* "luch-obs-core 0.1.1" */
 const char *luch_core_version(void);
 
 #ifdef __cplusplus

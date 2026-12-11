@@ -1,6 +1,6 @@
 [package]
 name = "luch-obs-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "The Luch receiver's network side (luch-linux's luch-recv) behind a C ABI, for the OBS source"
