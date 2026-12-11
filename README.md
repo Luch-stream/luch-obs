@@ -79,7 +79,7 @@ Packages, ARM and the Flatpak: [packaging/INSTALL.md](packaging/INSTALL.md).
 
 ## Documentation
 
-- [Installing each package](packaging/INSTALL.md) (English and Russian)
+- [Installing each package](packaging/INSTALL.md) (English, Russian and Ukrainian)
 - [How it works](docs/how-it-works.md): pairing, picture, sound, the Rust core and the C plugin
 - [Releases, building and tests](docs/building.md)
 - [The Flatpak extension](flatpak/README.md)

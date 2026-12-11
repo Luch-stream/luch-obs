@@ -5,7 +5,7 @@
 Every release (<https://github.com/Luch-stream/luch-obs/releases>) has a Flatpak extension for OBS from Flathub, a
 .deb, an .rpm and a tarball for the user's own plugin directory, for x86_64 and aarch64 (the Flatpak x86_64 only:
 Flathub has no OBS for aarch64); OBS 30 or newer.
-[packaging/INSTALL.md](../packaging/INSTALL.md) says how to install each (in English and Russian). The release's module
+[packaging/INSTALL.md](../packaging/INSTALL.md) says how to install each (in English, Russian and Ukrainian). The release's module
 carries its own FFmpeg decoders (H.264, HEVC, AV1 with dav1d, VA-API), so it loads in any distribution's OBS.
 
 A `v*` tag builds them (`.github/workflows/release.yml`), installs each on fresh Ubuntu, Fedora, Arch and ALT and in

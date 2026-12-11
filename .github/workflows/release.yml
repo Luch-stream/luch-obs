@@ -222,7 +222,7 @@ jobs:
           awk '/^$/ || /^#/ || /^    / || /^---/ { if (p != "") print p; p = ""; print; next }
                { p = (p == "") ? $0 : p " " $0 }
                END { if (p != "") print p }' ../packaging/INSTALL.md |
-            sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g" > notes.md
+            sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g; s/ВЕРСІЯ/$v/g" > notes.md
           gh release create "$GITHUB_REF_NAME" --title "Luch Receiver for OBS $GITHUB_REF_NAME" \
             --notes-file notes.md 2>/dev/null || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           rm notes.md
