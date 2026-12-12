@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(luch-obs VERSION 0.1.1 LANGUAGES C)
+project(luch-obs VERSION 0.1.2 LANGUAGES C)
 
 include(GNUInstallDirs)
 find_package(libobs REQUIRED)

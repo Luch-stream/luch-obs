@@ -11,21 +11,48 @@ set -eu
 kind=$1 dist=$(cd "$2" && pwd)
 . /etc/os-release
 echo "== $PRETTY_NAME: $kind"
+# A step that takes too long fails with its name, instead of the job sitting there until CI kills it: ALT's main
+# mirror served ~25 KB/s for hours on 2026-12-11, and v0.1.1's ALT jobs failed on it (as luch-linux's install test).
+fail() { printf '::error::%s\n' "$*" >&2; exit 1; }
+limit() { # seconds what command...: runs it with no input (a question gets no answer instead of waiting)
+	l_s=$1 l_what=$2
+	shift 2
+	timeout "$l_s" "$@" </dev/null && return 0
+	l_code=$?
+	[ "$l_code" = 124 ] && fail "$l_what took over $l_s s (a slow mirror?)"
+	fail "$l_what failed ($l_code)"
+}
+# ALT: the image's mirror (ftp.altlinux.org), else the next of the mirrors its sources.list.d lists, whichever
+# answers apt-get update in time; that mirror then serves every package.
+alt_mirror() {
+	for m in http://ftp.altlinux.org/pub/distributions/ALTLinux http://mirror.yandex.ru/altlinux \
+		http://distrib-coffee.ipsl.jussieu.fr/pub/linux/altlinux http://mirror.cs.msu.ru/alt; do
+		sed -i -E "s|^(rpm \[alt\]) [^ ]+ |\1 $m |" /etc/apt/sources.list.d/alt.list
+		t0=$(date +%s)
+		if timeout 180 apt-get update -qq </dev/null; then
+			echo "ALT mirror: $m ($(($(date +%s) - t0)) s)"
+			return 0
+		fi
+		echo "::warning::ALT mirror $m: apt-get update failed or took over 180 s, trying the next"
+	done
+	fail "no ALT Sisyphus mirror answered apt-get update within 180 s"
+}
 case "$ID" in
 ubuntu | debian)
 	export DEBIAN_FRONTEND=noninteractive
-	apt-get update -qq
-	apt-get install -y -qq --no-install-recommends obs-studio xvfb libgl1-mesa-dri libegl1 ca-certificates >/dev/null
+	limit 300 "apt-get update" apt-get update -qq -o Acquire::Retries=3
+	limit 600 "OBS and Xvfb" apt-get install -y -qq -o Acquire::Retries=3 --no-install-recommends \
+		obs-studio xvfb libgl1-mesa-dri libegl1 ca-certificates >/dev/null
 	;;
 fedora)
-	dnf install -y -q obs-studio xorg-x11-server-Xvfb mesa-dri-drivers mesa-libEGL >/dev/null
+	limit 600 "OBS and Xvfb" dnf install -y -q obs-studio xorg-x11-server-Xvfb mesa-dri-drivers mesa-libEGL >/dev/null
 	;;
 arch)
-	pacman -Syu --noconfirm --needed obs-studio xorg-server-xvfb mesa >/dev/null
+	limit 600 "OBS and Xvfb" pacman -Syu --noconfirm --needed obs-studio xorg-server-xvfb mesa >/dev/null
 	;;
 altlinux)
-	apt-get update -qq
-	apt-get install -y -qq obs-studio xorg-xvfb mesa-dri-drivers libEGL >/dev/null
+	alt_mirror
+	limit 600 "OBS and Xvfb" apt-get install -y -qq obs-studio xorg-xvfb mesa-dri-drivers libEGL >/dev/null
 	;;
 *) echo "unknown distribution $ID" >&2; exit 1 ;;
 esac
@@ -40,13 +67,13 @@ tarball)
 	data="$HOME/.config/obs-studio/plugins/%module%/data"
 	;;
 deb)
-	apt-get install -y -qq "$dist"/obs-luch-receiver_*_amd64.deb >/dev/null
+	limit 300 "the .deb" apt-get install -y -qq "$dist"/obs-luch-receiver_*_amd64.deb >/dev/null
 	so=$(dpkg -L obs-luch-receiver | grep '/luch-receiver\.so$')
 	;;
 rpm)
 	case "$ID" in
-	fedora) dnf install -y -q "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
-	altlinux) apt-get install -y -qq "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
+	fedora) limit 300 "the .rpm" dnf install -y -q "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
+	altlinux) limit 300 "the .rpm" apt-get install -y -qq "$dist"/obs-luch-receiver-*.x86_64.rpm >/dev/null ;;
 	esac
 	so=$(rpm -ql obs-luch-receiver | grep '/luch-receiver\.so$')
 	;;

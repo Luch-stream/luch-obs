@@ -9,6 +9,11 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <releases>
+    <release version="0.1.2" date="2026-12-12">
+      <description>
+        <p>The receiver listens on IPv4 and IPv6 and is announced only on the computer's own network, never on Docker's or a virtual machine's bridges, where senders lost it. A new setting, "Announce on", picks the network. The plugin and its install instructions in Ukrainian.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-11"/>
     <release version="0.1.0" date="2026-12-10"/>
   </releases>

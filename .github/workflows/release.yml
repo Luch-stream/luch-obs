@@ -134,13 +134,36 @@ jobs:
         with: { name: packages-x86_64, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: test-kit-x86_64, path: dist }
+      # ALT's packages are kept between runs (as luch-linux's install jobs): each run starts from the newest run's and
+      # downloads only what is new or changed (apt reuses a package already in its archives), then keeps the lot for
+      # the next. ALT's mirrors are slow; test-install.sh also takes another mirror when the main one does not answer.
+      - name: ALT's packages of earlier runs
+        if: matrix.image == 'alt:sisyphus'
+        uses: actions/cache@v4
+        with:
+          path: alt-rpms
+          key: alt-rpms-${{ matrix.kind }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: alt-rpms-
       # Bounded three times over: the script's own timeouts, timeout in the container, and the step's.
       - name: ${{ matrix.kind }} on ${{ matrix.image }}
         timeout-minutes: 20
         run: |
           chmod +x dist/luch-receiver-smoke dist/sender
-          docker run --rm --init -v "$PWD:/src:ro" "${{ matrix.image }}" \
+          cache=""
+          if [ "${{ matrix.image }}" = alt:sisyphus ]; then
+            mkdir -p alt-rpms/partial && cache="-v $PWD/alt-rpms:/var/cache/apt/archives"
+            echo "ALT packages from earlier runs: $(ls alt-rpms | grep -c '\.rpm$' || true)"
+          fi
+          # shellcheck disable=SC2086
+          docker run --rm --init -v "$PWD:/src:ro" $cache "${{ matrix.image }}" \
             timeout -k 30 900 sh /src/packaging/test-install.sh ${{ matrix.kind }} /src/dist
+          # Readable by the cache's tar; the oldest packages beyond 1 GB go.
+          if [ -n "$cache" ]; then
+            sudo chmod -R a+rX alt-rpms
+            ls -t alt-rpms/*.rpm 2>/dev/null | xargs -r stat -c '%s %n' |
+              awk -v max=$((1024*1024*1024)) '{ t += $1; if (t > max) print $2 }' | xargs -r sudo rm -f
+            echo "ALT packages kept: $(ls alt-rpms | grep -c '\.rpm$' || true), $(du -sh alt-rpms | cut -f1)"
+          fi
 
   # x86_64 only: Flathub has no OBS for aarch64.
   flatpak:
@@ -217,11 +240,14 @@ jobs:
           sha256sum * > SHA256SUMS
           ls -l
           v=${GITHUB_REF_NAME#v}
+          # What is new in this version first (packaging/changes/<version>.md, when there is one), then how to install.
           # GitHub turns each newline of the notes into a line break: a paragraph's wrapped lines are joined first
           # (headings, indented commands and blank lines stay as they are).
+          changes=../packaging/changes/$v.md
+          { if [ -f "$changes" ]; then cat "$changes"; printf '\n---\n\n'; fi; cat ../packaging/INSTALL.md; } |
           awk '/^$/ || /^#/ || /^    / || /^---/ { if (p != "") print p; p = ""; print; next }
                { p = (p == "") ? $0 : p " " $0 }
-               END { if (p != "") print p }' ../packaging/INSTALL.md |
+               END { if (p != "") print p }' |
             sed "s/VERSION/$v/g; s/ВЕРСИЯ/$v/g; s/ВЕРСІЯ/$v/g" > notes.md
           gh release create "$GITHUB_REF_NAME" --title "Luch Receiver for OBS $GITHUB_REF_NAME" \
             --notes-file notes.md 2>/dev/null || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
