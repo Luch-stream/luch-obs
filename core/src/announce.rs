@@ -10,9 +10,7 @@ use std::{
 };
 
 pub struct Announced {
-    daemon: ServiceDaemon,
-    fullname: String,
-    /// What it is announced on now: the interfaces and their addresses.
+    /// What it was announced on at the start (empty: no network yet, announced once there is one).
     pub on: Plan,
     stop: Option<mpsc::Sender<()>>,
     follow: Option<std::thread::JoinHandle<()>>,
@@ -120,37 +118,83 @@ fn info(name: &str, port: u16, txt: &[String], p: &Plan) -> Result<ServiceInfo, 
     .map_err(|e| e.to_string())
 }
 
-/// The responder answers on the plan's interfaces alone (mdns-sd's own choice is every interface, and on each the
-/// addresses of every other one in the same network to it: a bridge's fe80:: on Wi-Fi).
-fn select(daemon: &ServiceDaemon, p: &Plan) -> Result<(), String> {
-    daemon
-        .disable_interface(IfKind::All)
-        .map_err(|e| e.to_string())?;
-    let names: Vec<IfKind> = p.ifaces.iter().map(|n| IfKind::Name(n.clone())).collect();
-    daemon.enable_interface(names).map_err(|e| e.to_string())
+/// The plan with the interfaces' indexes: an interface made anew under its name (a dock's NIC plugged again) is
+/// another, announced anew.
+fn indexed(p: &Plan) -> (Plan, Vec<u32>) {
+    let index = |n: &str| {
+        std::ffi::CString::new(n)
+            // SAFETY: a plain lookup by a valid C string.
+            .map(|c| unsafe { libc::if_nametoindex(c.as_ptr()) })
+            .unwrap_or(0)
+    };
+    (p.clone(), p.ifaces.iter().map(|n| index(n)).collect())
 }
 
-/// Announces the receiver on what `plan` gives for this computer's interfaces now, and again within 15 s whenever
-/// that changes (Wi-Fi joined after OBS started, a cable pulled).
+/// One responder for one plan: mdns-sd answers on the plan's interfaces alone (its own choice is every interface, and
+/// on each the addresses of every other one in the same network to it: a bridge's fe80:: on Wi-Fi), with the plan's
+/// addresses alone. A plan that changes gets a new one (a ServiceInfo registered again over a live one is announced
+/// on one socket per family alone, and the interface selections only grow).
+struct Live {
+    daemon: ServiceDaemon,
+    fullname: String,
+}
+
+impl Live {
+    fn start(name: &str, port: u16, txt: &[String], p: &Plan) -> Result<Live, String> {
+        let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
+        let up = (|| {
+            daemon
+                .disable_interface(IfKind::All)
+                .map_err(|e| e.to_string())?;
+            let names: Vec<IfKind> = p.ifaces.iter().map(|n| IfKind::Name(n.clone())).collect();
+            daemon.enable_interface(names).map_err(|e| e.to_string())?;
+            let i = info(name, port, txt, p)?;
+            let fullname = i.get_fullname().to_string();
+            daemon.register(i).map_err(|e| e.to_string())?;
+            Ok::<_, String>(fullname)
+        })();
+        match up {
+            Ok(fullname) => Ok(Live { daemon, fullname }),
+            Err(e) => {
+                let _ = daemon.shutdown();
+                Err(e)
+            }
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        // A goodbye, so that senders drop it at once rather than when its record expires.
+        if let Ok(rx) = self.daemon.unregister(&self.fullname) {
+            let _ = rx.recv_timeout(Duration::from_secs(1));
+        }
+        let _ = self.daemon.shutdown();
+    }
+}
+
+/// Announces the receiver on what `plan` gives for this computer's interfaces now, and anew within 15 s whenever that
+/// changes: Wi-Fi joined after OBS started (with no network at the start, once there is one), a cable pulled, an
+/// interface made anew. `log` says each change.
 pub fn announce(
     name: &str,
     port: u16,
     txt: &[String],
     listen: Ipv4Addr,
     only: Option<String>,
+    log: Box<dyn Fn(&str) + Send>,
 ) -> Result<Announced, String> {
     let now = move || plan(&luch_recv::interfaces(), listen, only.as_deref());
     let on = now();
-    if on.addrs.is_empty() {
-        return Err("no address on a network to announce".into());
-    }
-    let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
-    select(&daemon, &on)?;
-    let first = info(name, port, txt, &on)?;
-    let fullname = first.get_fullname().to_string();
-    daemon.register(first).map_err(|e| e.to_string())?;
+    // The first one here, so that a responder that cannot start is said at once.
+    let mut live = if on.addrs.is_empty() {
+        None
+    } else {
+        Some(Live::start(name, port, txt, &on)?)
+    };
+    let mut was = live.as_ref().map(|_| indexed(&on));
     let (stop, stopped) = mpsc::channel::<()>();
-    let (d, name, txt, mut was) = (daemon.clone(), name.to_string(), txt.to_vec(), on.clone());
+    let (name, txt) = (name.to_string(), txt.to_vec());
     let follow = std::thread::Builder::new()
         .name("luch-obs-announce".into())
         .spawn(move || {
@@ -158,38 +202,43 @@ pub fn announce(
                 stopped.recv_timeout(Duration::from_secs(15))
             {
                 let p = now();
-                if p == was || p.addrs.is_empty() {
+                let key = (!p.addrs.is_empty()).then(|| indexed(&p));
+                if key == was {
                     continue;
                 }
-                if select(&d, &p).is_ok() {
-                    if let Ok(i) = info(&name, port, &txt, &p) {
-                        let _ = d.register(i);
-                        was = p;
+                drop(live.take());
+                was = None;
+                if p.addrs.is_empty() {
+                    log("not announced: no address on a network");
+                    continue;
+                }
+                match Live::start(&name, port, &txt, &p) {
+                    Ok(l) => {
+                        log(&format!("announced on {}", said(&p)));
+                        live = Some(l);
+                        was = key;
                     }
+                    // Tried again at the next turn (`was` stays None).
+                    Err(e) => log(&format!("cannot announce on the network ({e})")),
                 }
             }
+            drop(live);
         })
-        .ok();
+        .map_err(|e| e.to_string())?;
     Ok(Announced {
-        daemon,
-        fullname,
         on,
         stop: Some(stop),
-        follow,
+        follow: Some(follow),
     })
 }
 
 impl Drop for Announced {
     fn drop(&mut self) {
+        // The thread ends at once and says goodbye on its way out.
         drop(self.stop.take());
         if let Some(f) = self.follow.take() {
             let _ = f.join();
         }
-        // A goodbye, so that senders drop it at once rather than when its record expires.
-        if let Ok(rx) = self.daemon.unregister(&self.fullname) {
-            let _ = rx.recv_timeout(std::time::Duration::from_secs(1));
-        }
-        let _ = self.daemon.shutdown();
     }
 }
 

@@ -209,9 +209,19 @@ fn start(
             .map(String::as_str)
             .collect();
         let txt = luch_recv::txt_of("OBS", &rx.id, &rx.name, &decoders, tls_port);
-        match announce::announce(&name, plain_port, &txt, listen, iface) {
+        let ev = events.clone();
+        let log = Box::new(move |line: &str| ev.log(LOG_INFO, line));
+        match announce::announce(&name, plain_port, &txt, listen, iface, log) {
             Ok(a) => {
-                events.log(LOG_INFO, &format!("announced on {}", announce::said(&a.on)));
+                events.log(
+                    LOG_INFO,
+                    &if a.on.addrs.is_empty() {
+                        "not announced yet: no address on a network (announced once there is one)"
+                            .to_string()
+                    } else {
+                        format!("announced on {}", announce::said(&a.on))
+                    },
+                );
                 Some(a)
             }
             Err(e) => {
