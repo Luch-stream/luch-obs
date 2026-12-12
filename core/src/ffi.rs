@@ -43,6 +43,8 @@ pub struct LuchCoreConfig {
     pub max_height: u32,
     pub announce: i32,
     pub listen: *const c_char,
+    /// The interface to announce on, chosen in the source's properties: NULL or "" for the automatic choice.
+    pub iface: *const c_char,
 }
 
 pub struct LuchCore {
@@ -82,6 +84,7 @@ pub unsafe extern "C" fn luch_core_start(
     let codecs = ObsMedia::codecs(&text(config.codecs));
     let hardware = ObsMedia::codecs(&text(config.hw_codecs));
     let listen = text(config.listen);
+    let iface = Some(text(config.iface)).filter(|i| !i.is_empty());
     let max = match (config.max_width, config.max_height) {
         (0, _) | (_, 0) => (3840, 2160),
         s => s,
@@ -90,7 +93,16 @@ pub unsafe extern "C" fn luch_core_start(
     let events = Arc::new(Events::new(events));
     let ev = events.clone();
     catch_unwind(AssertUnwindSafe(move || {
-        start(name, dir, codecs, hardware, listen, max, announce, ev)
+        start(
+            name,
+            dir,
+            codecs,
+            hardware,
+            (listen, iface),
+            max,
+            announce,
+            ev,
+        )
     }))
     .unwrap_or_else(|_| {
         events.log(LOG_ERROR, "the receiver panicked while starting");
@@ -105,7 +117,7 @@ fn start(
     dir: PathBuf,
     codecs: Vec<&'static str>,
     hardware: Vec<&'static str>,
-    listen: String,
+    (listen, iface): (String, Option<String>),
     max: (u32, u32),
     announce: bool,
     events: Arc<Events>,
@@ -197,8 +209,11 @@ fn start(
             .map(String::as_str)
             .collect();
         let txt = luch_recv::txt_of("OBS", &rx.id, &rx.name, &decoders, tls_port);
-        match announce::announce(&name, plain_port, &txt) {
-            Ok(a) => Some(a),
+        match announce::announce(&name, plain_port, &txt, listen, iface) {
+            Ok(a) => {
+                events.log(LOG_INFO, &format!("announced on {}", announce::said(&a.on)));
+                Some(a)
+            }
             Err(e) => {
                 events.log(
                     LOG_WARNING,
@@ -314,8 +329,19 @@ pub unsafe extern "C" fn luch_core_paired(dir: *const c_char) -> *mut c_char {
         .into_raw()
 }
 
+/// The interfaces the source's properties offer to announce on, one name a line (announce::choices), in a string
+/// to free with `luch_core_free_string`.
+#[no_mangle]
+pub extern "C" fn luch_core_interfaces() -> *mut c_char {
+    let names =
+        catch_unwind(|| announce::choices(&luch_recv::interfaces()).join("\n")).unwrap_or_default();
+    CString::new(names.replace('\0', " "))
+        .unwrap_or_default()
+        .into_raw()
+}
+
 /// # Safety
-/// `s` is NULL or came from `luch_core_paired`.
+/// `s` is NULL or came from `luch_core_paired` or `luch_core_interfaces`.
 #[no_mangle]
 pub unsafe extern "C" fn luch_core_free_string(s: *mut c_char) {
     if !s.is_null() {

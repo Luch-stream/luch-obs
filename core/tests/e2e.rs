@@ -118,6 +118,10 @@ struct Started {
 }
 
 fn start(name: &str) -> Started {
+    start_on(name, "127.0.0.1")
+}
+
+fn start_on(name: &str, listen: &str) -> Started {
     let dir = std::env::temp_dir().join(format!("luch-obs-e2e-{}", uuid()));
     let rec: &'static Mutex<Rec> = Box::leak(Box::default());
     let events = LuchCoreEvents {
@@ -136,7 +140,7 @@ fn start(name: &str) -> Started {
     let (codecs, hw, listen) = (
         CString::new("video/avc").unwrap(),
         CString::new("").unwrap(),
-        CString::new("127.0.0.1").unwrap(),
+        CString::new(listen).unwrap(),
     );
     let config = LuchCoreConfig {
         name: name.as_ptr(),
@@ -147,6 +151,7 @@ fn start(name: &str) -> Started {
         max_height: 1080,
         announce: 0,
         listen: listen.as_ptr(),
+        iface: std::ptr::null(),
     };
     // SAFETY: valid config and events; the strings outlive the call (the core copies them).
     let core = unsafe { luch_core_start(&config, &events) };
@@ -381,4 +386,25 @@ async fn two_sources_are_two_receivers() {
     }
     let _ = std::fs::remove_dir_all(&a.dir);
     let _ = std::fs::remove_dir_all(&b.dir);
+}
+
+/// Listening on every address is both families on the same ports (PROTOCOL.md 2): a sender that took the receiver's
+/// IPv6 address from mDNS is not refused (the field report: 0.1.1 listened on IPv4 alone and announced IPv6 too).
+#[tokio::test(flavor = "multi_thread")]
+async fn on_every_address_it_takes_ipv4_and_ipv6() {
+    let s = start_on("OBS: Both", "");
+    // SAFETY: a live core.
+    let (plain, tls) = unsafe { (luch_core_plain_port(s.core), luch_core_tls_port(s.core)) };
+    for port in [plain, tls] {
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("IPv4");
+        if std::net::TcpListener::bind("[::1]:0").is_ok() {
+            tokio::net::TcpStream::connect(("::1", port))
+                .await
+                .expect("IPv6 on the same port");
+        }
+    }
+    // SAFETY: started above, stopped once.
+    unsafe { luch_core_stop(s.core) };
 }

@@ -69,8 +69,11 @@ struct luch_core_config {
 	uint32_t max_width, max_height;
 	/* Announce on the network (mDNS); 0 for tests. */
 	int announce;
-	/* The address listened on: NULL or "" for all of them. */
+	/* The address listened on: NULL or "" for all of them (IPv4 and IPv6 on the same ports). */
 	const char *listen;
+	/* The interface announced on: NULL or "" for the automatic choice (LAN interfaces, never Docker's or a VM's
+	 * bridge, the default route's first). One that is gone or has no address is as if none was chosen. */
+	const char *iface;
 };
 
 typedef struct luch_core luch_core;
@@ -87,6 +90,9 @@ void luch_core_stop(luch_core *core);
 uint32_t luch_core_forget_all(const char *dir);
 /* The senders paired with it, one name a line, in a string to free with luch_core_free_string. */
 char *luch_core_paired(const char *dir);
+/* The interfaces it may be announced on (luch_core_config.iface), one name a line, the default route's first, in a
+ * string to free with luch_core_free_string. */
+char *luch_core_interfaces(void);
 void luch_core_free_string(char *s);
 
 /* "luch-obs-core 0.1.1" */

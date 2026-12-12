@@ -77,6 +77,7 @@ fn main() {
         max_height: 0,
         announce: 0,
         listen: listen.as_ptr(),
+        iface: std::ptr::null(),
     };
     let events = LuchCoreEvents {
         ctx: file as *const String as *mut c_void,

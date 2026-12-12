@@ -13,8 +13,8 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # The receiver: control, pairing, TLS, sealed media, sessions, the sound's playout. Pinned by commit: the OBS
 # source and luch-linux move at their own pace.
-luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "45fea1e08bf596d126796b5f1ca0b8f90852eae3", default-features = false }
-luch-proto = { git = "https://github.com/Luch-stream/luch-linux", rev = "45fea1e08bf596d126796b5f1ca0b8f90852eae3", features = ["crypt"] }
+luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "ee36d633fe37ae127d86eecc8935ff8ec798b76a", default-features = false }
+luch-proto = { git = "https://github.com/Luch-stream/luch-linux", rev = "ee36d633fe37ae127d86eecc8935ff8ec798b76a", features = ["crypt"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 serde_json = "1"
 libc = "0.2"
@@ -22,7 +22,7 @@ libc = "0.2"
 mdns-sd = "0.13"
 
 [dev-dependencies]
-luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "45fea1e08bf596d126796b5f1ca0b8f90852eae3", default-features = false, features = ["testing"] }
+luch-recv = { git = "https://github.com/Luch-stream/luch-linux", rev = "ee36d633fe37ae127d86eecc8935ff8ec798b76a", default-features = false, features = ["testing"] }
 
 [[example]]
 name = "sender"

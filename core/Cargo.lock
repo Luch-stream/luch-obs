@@ -179,8 +179,8 @@ dependencies = [
 
 [[package]]
 name = "luch-proto"
-version = "0.6.2"
-source = "git+https://github.com/Luch-stream/luch-linux?rev=45fea1e08bf596d126796b5f1ca0b8f90852eae3#45fea1e08bf596d126796b5f1ca0b8f90852eae3"
+version = "0.7.3"
+source = "git+https://github.com/Luch-stream/luch-linux?rev=ee36d633fe37ae127d86eecc8935ff8ec798b76a#ee36d633fe37ae127d86eecc8935ff8ec798b76a"
 dependencies = [
  "ring",
  "rustls",
@@ -191,8 +191,8 @@ dependencies = [
 
 [[package]]
 name = "luch-recv"
-version = "0.6.2"
-source = "git+https://github.com/Luch-stream/luch-linux?rev=45fea1e08bf596d126796b5f1ca0b8f90852eae3#45fea1e08bf596d126796b5f1ca0b8f90852eae3"
+version = "0.7.3"
+source = "git+https://github.com/Luch-stream/luch-linux?rev=ee36d633fe37ae127d86eecc8935ff8ec798b76a#ee36d633fe37ae127d86eecc8935ff8ec798b76a"
 dependencies = [
  "base64",
  "libc",

@@ -35,6 +35,9 @@ sender ── TLS control, UDP media ──> core/ (Rust staticlib)            s
   TLS, sealed media, sessions and the sound's playout are the very code the Linux receiver runs, at the commit
   `core/Cargo.toml` pins. What it adds: the picture and sound handed to C callbacks, the code and state for the
   properties, the announcement by a responder of its own (Avahi is not reachable from OBS's Flatpak, nor on Windows
-  and macOS). Its C ABI is [`core/include/luch_core.h`](../core/include/luch_core.h).
+  and macOS). It listens on IPv4 and IPv6 at the same ports and announces only the addresses of this computer's
+  LAN interfaces (never Docker's `docker0`, `br-…` and `veth…`, a VM's bridge or a VPN's tunnel, unless that is the
+  only network; PROTOCOL.md 2), or of the one chosen under "Announce on" in the properties, and follows them as
+  networks come and go. Its C ABI is [`core/include/luch_core.h`](../core/include/luch_core.h).
 - `src/` is the plugin in C, as OBS plugins are: the source, its properties, and the FFmpeg decoder.
 - Only OBS's entry points (`obs_module_*`) are exported; the Rust standard library stays inside the module.

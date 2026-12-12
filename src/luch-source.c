@@ -21,6 +21,7 @@
 #define S_STATUS "status"
 #define S_PAIRED "paired"
 #define S_FORGET "forget"
+#define S_IFACE "iface"
 /* Not in the properties: for the smoke test and for people who know what they do. */
 #define S_LISTEN "listen"
 #define S_ANNOUNCE "announce"
@@ -35,6 +36,7 @@ struct luch_running {
 	struct dstr codecs;
 	uint32_t max_w, max_h;
 	struct dstr listen;
+	struct dstr iface;
 	bool announce;
 };
 
@@ -188,6 +190,7 @@ static void running_free(struct luch_running *r)
 	dstr_free(&r->name);
 	dstr_free(&r->codecs);
 	dstr_free(&r->listen);
+	dstr_free(&r->iface);
 }
 
 static void running_copy(struct luch_running *to, const struct luch_running *from)
@@ -195,6 +198,7 @@ static void running_copy(struct luch_running *to, const struct luch_running *fro
 	dstr_copy_dstr(&to->name, &from->name);
 	dstr_copy_dstr(&to->codecs, &from->codecs);
 	dstr_copy_dstr(&to->listen, &from->listen);
+	dstr_copy_dstr(&to->iface, &from->iface);
 	to->max_w = from->max_w;
 	to->max_h = from->max_h;
 	to->announce = from->announce;
@@ -209,7 +213,8 @@ static bool same_text(const struct dstr *a, const struct dstr *b)
 static bool running_same(const struct luch_running *a, const struct luch_running *b)
 {
 	return same_text(&a->name, &b->name) && same_text(&a->codecs, &b->codecs) && a->max_w == b->max_w &&
-	       a->max_h == b->max_h && same_text(&a->listen, &b->listen) && a->announce == b->announce;
+	       a->max_h == b->max_h && same_text(&a->listen, &b->listen) && same_text(&a->iface, &b->iface) &&
+	       a->announce == b->announce;
 }
 
 /* On the worker, or in luch_destroy after it (`clear`: false, the source is going anyway). */
@@ -283,6 +288,7 @@ static void start_core(struct luch_source *s)
 		.max_height = s->run.max_h,
 		.announce = s->run.announce ? 1 : 0,
 		.listen = s->run.listen.array ? s->run.listen.array : "",
+		.iface = s->run.iface.array ? s->run.iface.array : "",
 	};
 	s->core = luch_core_start(&cfg, &ev);
 	if (!s->core)
@@ -353,6 +359,7 @@ static void luch_update(void *data, obs_data_t *settings)
 	codecs_of(settings, &r.codecs);
 	max_of(obs_data_get_string(settings, S_MAX), &r.max_w, &r.max_h);
 	dstr_copy(&r.listen, obs_data_get_string(settings, S_LISTEN));
+	dstr_copy(&r.iface, obs_data_get_string(settings, S_IFACE));
 	r.announce = obs_data_get_bool(settings, S_ANNOUNCE);
 
 	pthread_mutex_lock(&s->want_mutex);
@@ -426,6 +433,7 @@ static void luch_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, S_MAX, "3840x2160");
 	obs_data_set_default_string(settings, S_IDLE, "clear");
 	obs_data_set_default_string(settings, S_LISTEN, "");
+	obs_data_set_default_string(settings, S_IFACE, "");
 	obs_data_set_default_bool(settings, S_ANNOUNCE, true);
 }
 
@@ -492,6 +500,19 @@ static obs_properties_t *luch_properties(void *data)
 	p = obs_properties_add_list(props, S_IDLE, T("Idle"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(p, T("Idle.Clear"), "clear");
 	obs_property_list_add_string(p, T("Idle.Keep"), "keep");
+
+	/* Where it is announced: the automatic choice (LAN interfaces, never Docker's or a VM's bridge), or one. */
+	p = obs_properties_add_list(props, S_IFACE, T("Interface"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_set_long_description(p, T("Interface.Tip"));
+	obs_property_list_add_string(p, T("Interface.Auto"), "");
+	char *ifaces = luch_core_interfaces();
+	for (char *name = ifaces, *next; name && *name; name = next) {
+		next = strchr(name, '\n');
+		if (next)
+			*next++ = '\0';
+		obs_property_list_add_string(p, name, name);
+	}
+	luch_core_free_string(ifaces);
 
 	struct dstr paired = {0};
 	char *names = s ? luch_core_paired(s->dir) : NULL;
